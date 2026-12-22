@@ -384,7 +384,9 @@ The setup used here runs ebusd as a Home Assistant add-on, reachable at
 slightly with the add-on version):
 
 1. **Install**: Settings → Add-ons → Add-on Store, search for `ebusd`
-   and install the community add-on.
+   and install the community add-on
+   ([LukasGrebe's ebusd add-on](https://github.com/LukasGrebe/ha-addons/tree/main/ebusd),
+   see Acknowledgements).
 2. **Adapter** (Configuration tab of the add-on): point to the eBUS
    adapter, e.g. `/dev/ttyUSB0` for a USB adapter, `enh:` for an enhanced
    (network) adapter. For an enhanced module the baudrate is 115200.
@@ -452,6 +454,13 @@ Credits also go to:
   configurations](https://github.com/wrongisthenewright/ebusd-configuration-ariston-bridgenet),
   the main source of the register definitions used here;
 - **[John (john30)](https://github.com/john30), author of
-  [ebusd](https://github.com/john30/ebusd)**, and all the project's
-  contributors, for the daemon, its CSV registry format and the
-  documentation that makes such an audit possible.
+  [ebusd](https://github.com/john30/ebusd)** ([ebusd.eu](https://ebusd.eu/)),
+  and all the project's contributors, for the daemon, its CSV registry
+  format and the documentation that makes such an audit possible;
+- **[LukasGrebe](https://github.com/LukasGrebe)**, for his
+  [Home Assistant ebusd add-on](https://github.com/LukasGrebe/ha-addons/tree/main/ebusd),
+  the easy way to run the daemon alongside Home Assistant (the setup used
+  here, see Prerequisites);
+- the [eBUS protocol documentation](https://ebus.github.io/), the
+  reference that explains the frames, circuits and commands used
+  throughout this audit.
