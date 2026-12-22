@@ -11,7 +11,7 @@ ebusd.conf.yaml (single config) ─► dump_registres.py ─► data/dump_regist
                                       └──► logs/*.csv          └─► viewer.py (JSON API) ─► viewer/index.html
 ```
 
-- **viewer.py**: HTTP server (pure stdlib, `ThreadingHTTPServer`), bound to 127.0.0.1 only.
+- **ebusd_lib/**: shared package (paths, config, logutil, csvconfig, decoding,  ebusd, dbstore, filters, reglist, views, webserver). `viewer.py` and  `dump_registres.py` are thin entry points; the modules must stay coherent  and single-purpose. Any behavior change must keep the two entry points  working with the same command lines (`python viewer.py`, `python dump_registres.py ...`).- **viewer.py**: entry point of the HTTP server (pure stdlib, `ThreadingHTTPServer`), bound to 127.0.0.1 only.
 - **viewer/index.html**: single page, calls `/data` and `/poll`. No framework.
 - **dump_registres.py** (Python): read loop through the ebusd TCP, multi-format decoding, batch writes. Options: `--minutes N`, `--csv-only` (CSV registers only), `--exclude-errors`. BAT: `dump_registres.bat`, `dump_csv.bat`. The legacy PS1 is kept as a reference.
 - The PowerShell viewer (`archive/powershell/viewer.ps1`) is archived: everything evolves in Python, do not invest in it anymore.

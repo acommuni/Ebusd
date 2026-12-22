@@ -16,7 +16,6 @@ counted separately as "documented gaps".
 Usage: test_decode.bat (or: python test_decode.py)
 """
 
-import ast
 import os
 import re
 import sys
@@ -25,19 +24,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def load_funcs():
-    """Extracts decode_dump and decode_telegram from viewer.py without starting the server."""
-    path = os.path.join(HERE, "viewer.py")
-    with open(path, encoding="utf-8") as fh:
-        tree = ast.parse(fh.read())
-    wanted = {"decode_dump", "decode_telegram"}
-    body = [n for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name in wanted]
-    missing = wanted - {n.name for n in body}
+    """Imports decode_dump and decode_telegram from the ebusd_lib package
+    (ebusd_lib/decoding.py) without starting the server."""
+    sys.path.insert(0, HERE)
+    from ebusd_lib import decoding
+    missing = {"decode_dump", "decode_telegram"} - set(dir(decoding))
     if missing:
-        raise RuntimeError("functions not found in viewer.py: " + ", ".join(missing))
-    ns = {"re": re}
-    exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"), ns)
-    return ns
+        raise RuntimeError("functions not found in ebusd_lib/decoding.py: " + ", ".join(missing))
+    return {"decode_dump": decoding.decode_dump, "decode_telegram": decoding.decode_telegram}
 
 
 # ---- Vectors taken from test_data.cpp (downloaded as-is from ebusd) ----

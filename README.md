@@ -158,9 +158,28 @@ uin3_le_div10, erreur`
 All decoded columns are kept: the correct format is decided at display time
 (a CSV definition is sometimes only known after the fact).
 
+## Code layout (Python)
+
+The logic is split into coherent modules in the `ebusd_lib/` package, shared by
+the dump and the viewer; `viewer.py` and `dump_registres.py` are thin entry points:
+
+| Module | Role |
+|---|---|
+| `ebusd_lib/paths.py` | Project paths (database, logs, viewer assets) |
+| `ebusd_lib/config.py` | `ebusd.conf.yaml` mini-parser -> settings (IP, ports, CSV, dump) |
+| `ebusd_lib/logutil.py` | `log()`: console + `logs/viewer.log` |
+| `ebusd_lib/csvconfig.py` | Config CSV + templates -> field definitions (`CFG_FMT`, `CFG_FIELDS`, `CFG_NAME`, `CFG_TPL`) |
+| `ebusd_lib/decoding.py` | Multi-format decoding: raw columns, full telegrams, `reply_kind`, display helpers |
+| `ebusd_lib/ebusd.py` | ebusd TCP client: live read + frame-safe reply read |
+| `ebusd_lib/dbstore.py` | SQLite access: `db_json`, ad-hoc inserts, dead registers, startup check |
+| `ebusd_lib/filters.py` | SQL WHERE construction + Excel-like filters |
+| `ebusd_lib/reglist.py` | Register list construction for the dump (sweep/CSV/audit/errors) |
+| `ebusd_lib/views.py` | `/data` JSON views (stats, mesures, registres, detail, serie...) |
+| `ebusd_lib/webserver.py` | HTTP handler, port takeover, `main()` of the viewer |
+
 ## Viewer architecture
 
-`viewer.py` serves a static page and a JSON API:
+`viewer.py` (via `ebusd_lib/webserver.py`) serves a static page and a JSON API:
 - `GET /data?view=stats|mesures|registres|detail|serie&...` — **parameterized** SQLite queries
   (never SQL concatenated with user data), `LIMIT/OFFSET` pagination,
   filters validated by regex (dates `YYYY-MM-DDTHH:MM`, hex patterns, culture-invariant numbers);
