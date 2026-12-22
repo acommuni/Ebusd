@@ -30,6 +30,29 @@ def read_reg(reg):
         return "ERR " + str(e)
 
 
+def send_hex(cmd):
+    """Sends a raw hex command to ebusd (no spaces, no 'hex' prefix) and returns the raw reply.
+
+    Generic building block for the viewer's probe: any telegram, e.g.
+    3c20000263a2 (plain read) or 3c2001026226 (bounds).
+    """
+    if not re.match(r"^[0-9a-f]+$", cmd or "") or len(cmd) % 2:
+        return "ERR invalid command"
+    try:
+        with socket.create_connection((config.EBUSD_IP, config.EBSD_PORT), timeout=2) as s:
+            s.sendall(("hex " + cmd + "\r\n").encode("ascii"))
+            s.settimeout(1.5)
+            buf = b""
+            try:
+                while b"\n" not in buf:
+                    buf += s.recv(4096)
+            except socket.timeout:
+                pass
+            return buf.decode("ascii", "replace").strip().replace("\r", " ").replace("\n", " ")
+    except OSError as e:
+        return "ERR " + str(e)
+
+
 def recv_reply(s, reg):
     """Frame-safe read of exactly one ebusd reply for the command `hex ...reg`.
 

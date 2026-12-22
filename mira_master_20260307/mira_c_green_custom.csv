@@ -20,6 +20,8 @@ r9,boiler,error_slot_9,Error Slot 9 (last error),,3c,2002,0400,,s,error_code,,,7
 r1,dhw,dhw_status,DHW heating status,,3c,2000,0220,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r3,dhw,dhw_target_temp,DHW target temp,,3c,2000,6126,,s,IGN:1,,,,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,dhw,dhw_antifreeze_temp,DHW antifreeze temp,,3c,2000,6426,,s,IGN:1,,,,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+# 2026-12-22: writing ECO (hex 3c 2020 03 c028 03) does NOT stick: the mode switches back to
+# Comfort on this boiler too (same as Yard's Mira). The write is kept for ebusd compatibility.
 r1,dhw,dhw_comfort_mode_status_w,DHW comfort mode,,3c,2000,c028,,s,IGN:1,,,,dhw_comfort_mode,s,dhw_comfort_mode,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,dhw,celectic_status,Celectic status,,3c,2000,0f20,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -322,9 +324,10 @@ r9,boiler,burner_dhw_life_time,Burner DHW life time,,3c,2000,4cd1,,s,IGN:1,,,,,s
 # r9,boiler,pump_time_ch_high,CH time high word,,3c,2000,43d9,,s,IGN:1,,,,,s,UIN,,s
 # r9,boiler,pump_time_dhw_low,DHW time low word,,3c,2000,44d9,,s,IGN:1,,,,,s,UIN,,s
 # r9,boiler,pump_time_dhw_high,DHW time high word,,3c,2000,45d9,,s,IGN:1,,,,,s,UIN,,s
-# Diverter valve c012: 0=dhw / 1=heating. Transient 0x29 observed once (2026-12-20 09:24) during a
-# heating->dhw commute: valve motor in transit, <1 min, rare (poll every ~7 min).
-r4,boiler,diverter_valve,Diverter Valve,,3c,2000,c012,ign,s,IGN:1,,,,,,BCD,0=dhw;1=heating;29=transit
+# Diverter valve c012: 0=dhw / 1=heating. Transients observed during a heating<->dhw commute
+# (valve motor in transit, <1 min, rare): 0x29 (2026-12-20 09:24) then 45 (2026-12-22).
+# Yard suspects these are not proper states (maybe flow-related); kept as transient labels.
+r4,boiler,diverter_valve,Diverter Valve,,3c,2000,c012,ign,s,IGN:1,,,,,,BCD,0=dhw;1=heating;29=transit;45=transit
 
 
 ############################################################################################
@@ -335,10 +338,16 @@ r4,boiler,diverter_valve,Diverter Valve,,3c,2000,c012,ign,s,IGN:1,,,,,,BCD,0=dhw
 ############################################################################################
 
 # --- Broadcasted regulation parameters ---
-# Energy-manager modulation delta T
-r,broadcast,em_delta_t,EM Delta T for Modulation (direct read),,3c,2000,7b2b,,s,IGN:1,,,,,s,SIN,10,°C
-b,broadcast,em_delta_t,EM Delta T for Modulation,,fe,200f,7b2b,,,SIN,10,°C
+# Energy-manager modulation delta T (menu 239, default 20 C)
+# 2026-12-22 validated: 2326 = 4326 = 6326 read 0301c800 -> 20.0 C = menu 239.
+# 7b2b is NOT it on this Serelia Green: reads 03010080 (word 8000 = unbound), like on the Mira.
+# b,broadcast,em_delta_t,EM Delta T for Modulation,,fe,200f,7b2b,,,SIN,10,°C
+r,broadcast,em_delta_t,EM Delta T for Modulation (direct read),,3c,2000,6326,,s,IGN:1,,,,,s,SIN,10,°C
+r,broadcast,em_delta_t_b,EM Delta T for Modulation (mirror),,3c,2000,2326,,s,IGN:1,,,,,s,SIN,10,°C
+r,broadcast,em_delta_t_c,EM Delta T for Modulation (mirror),,3c,2000,4326,,s,IGN:1,,,,,s,SIN,10,°C
 # Zone setpoints currently applied
+# 2026-12-22 night read: 6996 = 0301a000 -> 16.0 C = z1 night temp: follows the ACTIVE setpoint
+# (day at day, night at night). Read-only status value, unlike the Mira where z1_night is unused.
 r,broadcast,z1_setpoint_temp_bcast,Z1 Current Setpoint (direct read),,3c,2000,6996,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z1_setpoint_temp_bcast,Z1 Current Setpoint,,fe,200f,6996,,,SIN,10,°C
 r,broadcast,z2_setpoint_temp_bcast,Z2 Current Setpoint (direct read),,3c,2000,6a96,,s,IGN:1,,,,,s,SIN,10,°C

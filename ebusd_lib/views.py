@@ -30,6 +30,83 @@ def dispatch(q):
             "SELECT COUNT(*) n, MIN(timestamp) mn, MAX(timestamp) mx,"
             " SUM(CASE WHEN erreur IS NULL OR erreur = '' THEN 0 ELSE 1 END) nerr"
             " FROM mesures WHERE " + w, params)
+    elif view == "stats_full":
+        # Statistics for the Stats tab: register classes + measurement histogram
+        con = sqlite3.connect(DB, timeout=10)
+        con.row_factory = sqlite3.Row
+        tot = con.execute(
+            "SELECT COUNT(*) n, MIN(timestamp) mn, MAX(timestamp) mx,"
+            " SUM(CASE WHEN erreur IS NULL OR erreur = '' THEN 0 ELSE 1 END) nerr"
+            " FROM mesures").fetchone()
+        # register classes, computed like the registers view (whole history):
+        # per register: real values vs 0100 replies (dead classification),
+        # distinct values per format column (moving = any column > 1 value),
+        # csv_id presence.
+        regs = {}
+        for row in con.execute(
+                "SELECT register, csv_id, uch, bcd, uin_le, uin_le_div10,"
+                " sin_le_div10, uin_be_div10, uin3_le_div10, reply, erreur"
+                " FROM mesures"):
+            r = regs.setdefault(row["register"], {"csv": 0, "cols": {},
+                                                  "val": 0, "e0100": 0})
+            if row["csv_id"]:
+                r["csv"] += 1
+            for c in ("uch", "bcd", "uin_le", "uin_le_div10", "sin_le_div10",
+                      "uin_be_div10", "uin3_le_div10"):
+                v = row[c]
+                if v is not None and v != "":
+                    (r["cols"].setdefault(c, set())).add(str(v))
+            if (row["erreur"] is None or row["erreur"] == ""):
+                k = reply_kind(row["reply"])
+                if k == "val":
+                    r["val"] += 1
+                elif k == "0100":
+                    r["e0100"] += 1
+        n_regs = len(regs)
+        n_csv = sum(1 for r in regs.values() if r["csv"])
+        n_alive = sum(1 for r in regs.values() if r["val"])
+        n_moving = sum(1 for r in regs.values()
+                        if any(len(s) > 1 for s in r["cols"].values()))
+        n_dead = sum(1 for r in regs.values()
+                     if not r["val"] and r["e0100"] >= config.DEAD_N)
+        n_pdead = sum(1 for r in regs.values()
+                      if not r["val"] and 0 < r["e0100"] < config.DEAD_N)
+        n_novalue = n_regs - n_alive - n_dead - n_pdead
+        # registers documented in the CSV but never read on this boiler
+        csv_all = set(csvconfig.CFG_FMT.keys()) | set(csvconfig.CFG_FIELDS.keys())
+        csv_never_read = sorted(csv_all - set(regs.keys()))
+        hunt = dbstore.hunt_list()
+        # measurements histogram over time: hourly if the span is < 3 days,
+        # daily otherwise (whole history, filters ignored)
+        bucket = "day"
+        span_days = 0
+        try:
+            from datetime import datetime
+            mn_d = datetime.strptime(tot["mn"][:19], "%Y-%m-%d %H:%M:%S")
+            mx_d = datetime.strptime(tot["mx"][:19], "%Y-%m-%d %H:%M:%S")
+            span_days = (mx_d - mn_d).total_seconds() / 86400
+            bucket = "hour" if span_days < 3 else "day"
+        except (TypeError, ValueError):
+            pass
+        if bucket == "hour":
+            hist = [{"t": r["t"], "n": r["n"]} for r in con.execute(
+                "SELECT substr(timestamp, 1, 13) || ':00' t, COUNT(*) n"
+                " FROM mesures GROUP BY t ORDER BY t")]
+        else:
+            hist = [{"t": r["t"], "n": r["n"]} for r in con.execute(
+                "SELECT substr(timestamp, 1, 10) t, COUNT(*) n"
+                " FROM mesures GROUP BY t ORDER BY t")]
+        con.close()
+        out = json.dumps({"totals": dict(tot), "bucket": bucket,
+                          "span_days": round(span_days, 1),
+                          "regs": n_regs, "csv": n_csv, "no_csv": n_regs - n_csv,
+                          "alive": n_alive, "moving": n_moving,
+                          "invariant": n_alive - n_moving,
+                          "dead": n_dead, "possibly_dead": n_pdead,
+                          "no_value": n_novalue,
+                          "csv_defined": len(csv_all),
+                          "csv_never_read": csv_never_read,
+                          "hunt": len(hunt), "hist": hist}, ensure_ascii=False)
     elif view == "mesures":
         try:
             limit = min(int(q.get("limit", 1000)), 5000)
@@ -290,6 +367,15 @@ def dispatch(q):
     elif view == "hunt_list":
         # registers currently hunted (source of truth: sqlite, shared with --hunt)
         out = json.dumps(dbstore.hunt_list())
+    elif view == "hex":
+        # Raw hex command (e.g. 3c2001026226): raw reply, no decoding, no history insert
+        cmd = (q.get("cmd") or "").strip().replace(" ", "").lower()
+        if re.match(r"^[0-9a-f]+$", cmd) and len(cmd) % 2 == 0 and cmd:
+            resp = ebusd.send_hex(cmd)
+            out = json.dumps({"resp": resp, "cmd": cmd})
+            log(f"HEX {cmd} -> {resp}")
+        else:
+            out = json.dumps({"resp": "ERR invalid command", "cmd": cmd})
     elif view in ("hunt_add", "hunt_remove"):
         reg = (q.get("reg") or "").strip().lower()
         if re.match(r"^[0-9a-f]{4}$", reg):

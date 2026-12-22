@@ -433,6 +433,24 @@ The viewer does the same check at startup (`Configuration: ebusd ...` in
 `logs/viewer.log`), and the 🔴 Live / Hunt poll buttons give an immediate
 read on the bus.
 
+### Upstream configuration notes (Yard's repository)
+
+If you use Yard's
+[Chaffoteaux/BridgeNet configuration](https://github.com/ysard/ebusd_configuration_chaffoteaux_bridgenet)
+directly, follow his guidance from
+[issue #12](https://github.com/ysard/ebusd_configuration_chaffoteaux_bridgenet/issues/12):
+
+- **use the `master` or `ebusd_24.1.x` branches**, not the tagged
+  releases (1.3, 1.4.dev0): the CSVs were migrated to ebusd 24 and a
+  workaround ("hack") was removed from the files. With ebusd ≥ 24.1, the
+  old tags fail to load (`ERR: invalid argument, field name 0`);
+- the same issue, opened by the author of this project on his own Serelia
+  Green, collects *unknown* broadcast and master-slave telegrams
+  (scan errors on circuits 75/f5, recurring
+  `received unknown BC/MS cmd` frames): exactly the kind of frames this
+  audit project is meant to identify and document, so its findings can
+  feed back into Yard's CSV definitions.
+
 ## Acknowledgements
 
 This tool was developed through intensive use of Mistral AI (Vibe Work):
