@@ -1,7 +1,21 @@
-# Ebusd — eBUS Register Audit (Vaillant/Mira boiler)
+# Ebusd: eBUS Register Audit (Vaillant/Mira boiler)
 
 Tools to discover the eBUS registers of a boiler through [ebusd](https://github.com/john30/ebusd),
 massive multi-format dumping to SQLite/CSV, and a local web viewer for analysis.
+
+## In short: two tools
+
+| | **The dump** (`dump_registres.py`, scripts `dump_*.bat`/`.sh`) | **The viewer** (`viewer.py`, `viewer.bat`) |
+|---|---|---|
+| Purpose | Read registers on the bus through ebusd and store everything | Explore, validate and interrogate, in the browser |
+| Main functions | Full audit of the address ranges; restricted modes (CSV only, explicit list, registers in error, live registers, **hunt list**); every answer decoded in all plausible formats (UCH, BCD, UIN/SIN LE/BE, /10 variants) and stored in SQLite + CSV logs; dead-register detection, error tracking, cycle/time summaries | Three views (Measurements, Registers, 🎯 Hunt) with column filters, sort, pagination; per-register detail (CSV definitions, decoded fields, IEEE754 trials, history); main chart + live poll of one register; **Hunt mode**: grouped charts by unit/scale, poll with max duration, list stored in SQLite, dumpable from the command line; direct ebusd queries (probe, read) recorded in the history |
+| Typical use | `dump_registres.bat` for hours in the background, `dump_alive.bat` to skip dead addresses, `dump_hunt.bat` to watch a specific list | `viewer.bat` then http://localhost:8787: filter what the dump collected, validate registers during real events (heating cycle, DHW draw), document them in the CSV |
+| Writes | SQLite database + `logs/dump_*.csv` | nothing but the database (hunt list, probed/queried measurements) |
+
+Both share the same configuration (`ebusd.conf.yaml`), the same SQLite
+database and the same decoding rules (the ebusd CSV definitions), so a
+register dumped by night is analyzed the next morning with the exact same
+interpretations.
 
 ## Overview
 
@@ -10,6 +24,46 @@ ebusd (IP:port) ──► dump_registres.bat (Python) ──► data\dump_regist
                                               │
                                               ▼
                     viewer.py (HTTP localhost) ──► browser: filters, charts, live mode
+```
+
+## Background
+
+**eBUS** is the 2-wire serial protocol used by many heating appliances
+(Vaillant, Ariston, ...) to link the boiler to thermostats and zone/solar
+controllers: 9600 baud, master/slave, register-oriented reads.
+
+This project targets an **Ariston Mira C Green** gas boiler. Its register
+map is only partly documented, so the goal is to *audit* the bus: read
+every address, decode each answer in every plausible format, and store
+all decodings in SQLite so the correct interpretation can be decided
+later, once enough values are collected.
+
+[ebusd](https://github.com/john30/ebusd) is the daemon that physically
+speaks eBUS through the serial adapter (here a Home Assistant add-on,
+see Prerequisites). This project never touches the bus directly: it is a
+pure TCP client of ebusd (default port 8888).
+
+Vocabulary used throughout this README:
+
+- **register**: a 4 hex-digit address readable on the bus (e.g. `6847`
+  the flame power, `7647` the outside temperature);
+- **csv_id**: the human name of a register, given by the ebusd CSV
+  definitions (`mira_master_20260307/mira_c_green_custom.csv`). A
+  register without csv_id is an address discovered by the audit that has
+  no definition yet;
+- **audit ranges**: address ranges swept entirely by the full dump to
+  discover unknown registers (configured in `ebusd.conf.yaml`);
+- **dead**: a register that answers on the bus but never carries data
+  (empty "0100" replies): likely unimplemented on this boiler;
+- **hunt**: the working list of registers currently under validation
+  (see the Hunt view and `dump_hunt`).
+
+## Quick start
+
+```sh
+cp ebusd.conf.example.yaml ebusd.conf.yaml   # then set your ebusd IP/port
+dump_registres.bat                           # full audit, 90 min by default
+viewer.bat                                    # open http://localhost:8787
 ```
 
 ## Contents
@@ -39,6 +93,7 @@ arguments). The `.sh` files need `chmod +x *.sh` once (or run them with
 | `dump_alive` | Full dump **minus unimplemented registers** (`--exclude-dead`): skips registers that never answered a real value and received at least `dump.dead_count` "0100" (empty) answers. Registers never measured are kept |
 | `dump_csv` | Only the registers defined in the config CSV (`--csv-only`) |
 | `dump_list` | Only the explicit list from `ebusd.conf.yaml` (`dump: registers:`, `--list`) |
+| `dump_hunt` | Only the **hunt list** stored in the database (`hunt` table, `--hunt`): the registers tracked in the viewer's Hunt view |
 | `dump_errors` | Only the registers that went in error (`dump_erreurs_*.csv`, `--errors-only`) |
 | `dump_live` | Intersection of the audit ranges with registers that already answered in the database (`--live-only`, no dead address) |
 
@@ -133,24 +188,145 @@ test_decode.bat    # 69 tests taken from test_data.cpp (official ebusd), 0 failu
 
 ### 3. Explore
 
-- **Measurements**: paginated table (1000/page), filters: registers (`6847`, `4b*`, `6847,42d9`),
-  csv_id, date range (empty end = always the latest), value ± tolerance,
-  empty/non-empty column, display format. The ▾ button opens a multi-value
-  picker with an Excel-like search box.
-- **Registers**: one row per register: measurement count, status
-  (moving / invariant / recovered / **dead** / **possibly_dead** / **no value**),
-  last raw **and** decoded value (CSV formats + template labels), unit, format,
-  date. `dead` = never answered a real value and got at least `dead_count`
-  empty ("0100") answers: likely unimplemented register.
-- **Detail** (click): all CSV definitions of the register with multi-field decoding
-  of complex telegrams (e.g. `6475`), per-field values, units, then the last 20 measurements.
-- **Chart**: double-click rows to select them, then "Plot selection".
-- **Live**: real-time read of a register through ebusd (`/poll`), polling from 0.5 s to 60 s.
-- Auto-refresh every 30 s while the dump is running.
+The browser screen is split into four areas:
+
+| Area | Content |
+|---|---|
+| **Top blue bar** | Filters common to all views, format selector, view buttons, pagination, plot/live controls (detailed below) |
+| **Left table** | The active view's table: Measurements (raw history), Registers (one row per register, sub-counters gray and indented), or Hunt (the registers of the hunt list) |
+| **Bottom-left (Hunt view)** | The hunt charts: one chart per group of registers sharing the same unit and value scale |
+| **Right pane** | The main chart (plotted selection or clicked register), the 🔴 Live banner when polling, and the detail panel of the clicked register (CSV definitions, decoded fields, history, IEEE754 trials) |
+
+**Measurements**: one row per register read, paginated (1000/page). Filters:
+registers (`6847`, `4b*`, `6847,42d9`), csv_id, date range (empty end = always
+the latest), value ± tolerance, empty/non-empty column, display format. The ▾
+button opens a multi-value picker with an Excel-like search box. Sort by
+clicking a header (▲/▼); the default is timestamp descending.
+
+**Registers**: one row per register: measurement count, status
+(moving / invariant / recovered / **dead** / **possibly_dead** / **no value**),
+last raw **and** decoded value (CSV formats + template labels), unit, format,
+date. `dead` = never answered a real value and got at least `dead_count`
+empty ("0100") answers: likely unimplemented register. Sub-counters (fields of a
+multi-value telegram, shown with " · " in csv_id) appear gray/italic and
+indented under their parent when "Sub" is checked; the parent register stays bold.
+
+**Detail** (single click on a row): the register's view. All CSV definitions with
+multi-field decoding of complex telegrams (e.g. `6475`), per-field values, units,
+IEEE754 float trials, then the history with its own filters. From any chart,
+clicking a line/point opens this view for the matching register.
+
+**Chart / Live**: double-click rows to select them, then "Plot selection".
+🔴 Live polls a single register through ebusd, from 0.5 s to 60 s.
+
+**🎯 Hunt**: the working list for register *validation*: the registers you want
+to observe together during a specific event (heating cycle, DHW draw, night
+setback...).
+
+- **List**: enter 4-hex-digit IDs (comma or space separated) and "+ Add"; each
+  register becomes a chip. The list is stored in the `hunt` table of the SQLite
+  database (source of truth, merged with the browser cache at startup), so it
+  survives a browser/port change and is included in project backups.
+- **▶ Poll hunt**: reads every hunted register on the bus at the chosen interval
+  (1 to 30 s) and records each answer in the history (same insertion as the
+  dump). A status badge shows `● hunting every N s` (green) or `○ stopped`.
+  While polling, the left table auto-refreshes (throttled to one refresh per 2 s)
+  in whatever view is active. ⏹ stops the poll.
+- **Grouped charts, bottom-left**: hunted registers are split into several
+  stacked charts by **unit** (°C, kW, %...) and **value scale** (states < 2,
+  < 20, < 200, < 2000), so registers with wildly different ranges never share a
+  y axis. Groups rebuild automatically when a register changes scale. Clicking
+  a line opens the register's detail view. "↻ Chart" reloads the history.
+- **Filter all views**: when ON, every view (measurements, registers, charts) is
+  restricted to the hunt list, e.g. to review only the hunted registers.
+- **🗑 Clear list** empties the hunt list (confirmation asked), both in the
+  database and locally.
+- **dump_hunt** (`dump_hunt.bat` / `.sh`, i.e. `--hunt`) dumps exactly this list
+  from the command line, with the same cycle/decoding pipeline as the other
+  dump scripts: useful to hunt unattended (e.g. `dump_hunt.bat 240` for the
+  whole night) while the viewer stays open.
+
+Auto-refresh every 30 s while the dump is running.
+
+### The top filter bar
+
+Every element of the blue bar at the top applies to the active view
+(Measurements, Registers or Hunt) and is sent to the server on "Load"
+(or automatically on change):
+
+| Element | Meaning |
+|---|---|
+| **Circuit** | Restricts to one circuit of the CSV definitions (`boiler`, `broadcast`, ...); "— all —" keeps everything. The list comes from the config CSV. |
+| **Registers** | One or more register IDs, comma separated, `*` wildcard: `6847`, `4b*`, `6847,42d9`. |
+| **csv_id** | Search on the register name(s) from the CSV, `*` wildcard (`flame*`). **`*` alone = only the registers defined in the CSV file** (measurements whose csv_id is not empty): the quick way to exclude the raw audit addresses that have no definition yet. |
+| **Column** + **any/non-empty/empty** | Emptiness filter on a decoded column (csv_id, uch, bcd, uin_le/10, ...): "non-empty" keeps only the rows where this column carries a value. |
+| **From / to** | Timestamp range of the measurements; an empty end means "always up to the latest". |
+| **moving values only** + **Moving since** | Keeps only the registers whose value changed after the reference date. "Moving since" sets that date (default 2020 = whole history); combine with "now minus a few minutes" to see what just moved. The 📌 button of the Hunt bar sets it to now. |
+| **sub-parts** | Shows/hides the sub-counters (fields of multi-value telegrams, gray and indented) in the tables. |
+| **no reply** | Keeps the rows without a bus reply (error/empty answers). |
+| **Value** + **± tolerance / range** + **±** | Numeric filter across all decoded columns at once: either a center value with a tolerance (`23.5 ± 0.5`) or a min→max range. ✕ clears it. |
+| **🔎 probe** + **Query** | Reads a register directly on the bus (hex ID), even if it has no measurement yet: the answer is decoded and added to the history. |
+| **+ Filter** | Advanced filter builder: pick a column, an operator (=, ≠, contains, starts with, <, >, is empty, is non-empty) and a value, ✓ adds it as a removable chip (several chips combine). |
+| **Format** | Decoding used to display/plot the values: `auto` (best known format for the register), a specific column (uch, bcd, uin_le/10, ...) or the raw hex `reply`. |
+| **Measurements / Registers / 🎯 Hunt** | View switch (Hunt adds its own green bar, see above). |
+| **◀ ▶** + **Load** | Pagination of the Measurements table (1000 rows/page) and manual reload. |
+| **📈 Plot selection** | Plots the registers selected by double-click in the main chart. |
+| **🔴 Live** + interval + ▶/⏹ | Polls a single register on the bus, from 0.5 s to 60 s, and draws it live in the main chart. |
+
+### Interrogating ebusd directly
+
+The viewer never talks to the eBUS wire itself: its Python server opens a
+TCP connection to ebusd and sends `hex` commands. Four ways to interrogate
+the bus from the browser, all recorded into the database (a manual query
+also feeds the tables and charts):
+
+| Control | What it does |
+|---|---|
+| **📡 Query ebusd** (detail panel of a register) | Immediate read of the open register on the bus. The raw hex answer and the decoded fields (name, value, unit) are shown next to the button, and the answer is inserted into the history. |
+| **🔎 probe + Query** (top bar, or Enter in the field) | Same immediate read, for *any* register, even one that has no measurement yet: the quick way to test an address discovered in an audit. Invalid/absent answers are reported as such. |
+| **🔴 Live** (top bar) | Polls one register repeatedly (0.5 s to 60 s), shows the live value in an orange banner and draws the points in the main chart. ⏹ stops it. |
+| **▶ Poll hunt** (Hunt bar) | Polls the whole hunt list sequentially (1 to 30 s, maximum duration 10 min by default), draws the grouped hunt charts and records every answer in the history. |
+
+Under the hood the server sends `hex 3c 2000 02 XXXX` over TCP: a poll
+request to circuit `3c` (the boiler), read command `2000`, 2 data bytes,
+then the register address. ebusd answers with the raw telegram, which the
+server decodes with the CSV definitions (and stores all format variants).
+
+Outside the viewer, ebusd stays reachable on the same socket, which is
+what the manual validation commands use:
+
+```sh
+telnet 192.168.1.35 8888
+info                              # daemon version, adapter signal state
+find                              # devices seen on the bus
+hex 3c 2000 02 6847               # raw read of one register (same as the viewer)
+hex 3c 2001 02 6126               # read + min/max bounds of a parameter
+```
+
+Any ebusd client works the same way (`ebusctl` ships with ebusd), on
+port 8888 as long as the daemon (or the Home Assistant add-on) exposes
+it on the LAN (see Prerequisites).
+
+## Screenshots
+
+Screenshots of the viewer live in the `screenshots/` folder (taken with
+`Win+Shift+S`, saved from the snipping tool):
+
+| View | File |
+|---|---|
+| Measurements (filters, sort, pagination) | `screenshots/view_measurements.png` |
+| Registers (status badges, dead registers, format column) | `screenshots/view_registers.png` |
+| Hunt (chips, poll, grouped charts at the bottom-left) | `screenshots/view_hunt.png` |
+| Register detail (history, CSV definitions, IEEE754 trials) | `screenshots/view_detail.png` |
+
+![Measurements view](screenshots/view_measurements.png)
+![Registers view](screenshots/view_registers.png)
+![Hunt view](screenshots/view_hunt.png)
+![Register detail](screenshots/view_detail.png)
 
 ## Database (`data/dump_registres.sqlite`)
 
-Table `mesures` — one row per register read:
+Table `mesures`: one row per register read:
 `register, timestamp, reply (hex), csv_id, enum, nn, ign, uch, uch_signed, bcd,
 uin_le, uin_le_div10, sin_le, sin_le_div10, uin_be, uin_be_div10, uin3_le,
 uin3_le_div10, erreur`
@@ -180,10 +356,10 @@ the dump and the viewer; `viewer.py` and `dump_registres.py` are thin entry poin
 ## Viewer architecture
 
 `viewer.py` (via `ebusd_lib/webserver.py`) serves a static page and a JSON API:
-- `GET /data?view=stats|mesures|registres|detail|serie&...` — **parameterized** SQLite queries
+- `GET /data?view=stats|mesures|registres|detail|serie&...`: **parameterized** SQLite queries
   (never SQL concatenated with user data), `LIMIT/OFFSET` pagination,
   filters validated by regex (dates `YYYY-MM-DDTHH:MM`, hex patterns, culture-invariant numbers);
-- `GET /poll?reg=XXXX` — live read through the ebusd TCP (`hex 3c200002XXXX`);
+- `GET /poll?reg=XXXX`: live read through the ebusd TCP (`hex 3c200002XXXX`);
 - Chart.js assets served locally (`viewer_assets/`), no CDN or external network;
 - database opened in **WAL** mode (viewer reads concurrent with dump writes),
   indexes `mesures(register, timestamp)` and `mesures(timestamp)` created at startup;
@@ -193,7 +369,71 @@ Server reachable **from localhost only**: it must never be exposed.
 
 ## Prerequisites
 
-- **ebusd** reachable on the network (configuration in `ebusd.conf.yaml`);
 - **Python 3** for the viewer and the dumps (stdlib only);
 - No other dependency. `viewer_assets/` is downloaded on first run
-  (Chart.js); `tools/sqlite3.exe` is provided for the dump.
+  (Chart.js); `tools/sqlite3.exe` is provided for the dump;
+- **ebusd** reachable on the network, listening on TCP port 8888.
+  ebusd is the daemon that talks on the eBUS (the two-wire bus of the
+  boiler); this project (viewer + dumps) is only a TCP client of ebusd.
+
+### Configuring ebusd in Home Assistant (add-on)
+
+The setup used here runs ebusd as a Home Assistant add-on, reachable at
+`ebusd.ip` (the IP of the HA machine) on port 8888 (labels below may vary
+slightly with the add-on version):
+
+1. **Install**: Settings → Add-ons → Add-on Store, search for `ebusd`
+   and install the community add-on.
+2. **Adapter** (Configuration tab of the add-on): point to the eBUS
+   adapter, e.g. `/dev/ttyUSB0` for a USB adapter, `enh:` for an enhanced
+   (network) adapter. For an enhanced module the baudrate is 115200.
+3. **Port**: 8888 is the default TCP port of ebusd, so a default add-on
+   setup already listens there. Only change it if something else occupies
+   8888 on the HA machine; if you do, update `ebusd.port` accordingly.
+4. **Network exposure**: make sure the add-on port is reachable from the
+   LAN and not restricted to localhost (in the add-on's Network section,
+   publish TCP 8888). The viewer and the dumps connect over the network,
+   not from inside HA.
+5. **Start on boot**: enable it, then start the add-on.
+
+The values to report in this project's `ebusd.conf.yaml` (copy
+`ebusd.conf.example.yaml` first):
+
+```yaml
+ebusd:
+  ip: 192.168.1.35   # IP of the Home Assistant machine
+  port: 8888         # ebusd TCP port (default of the daemon)
+```
+
+### Standalone ebusd (no Home Assistant)
+
+`8888` is the daemon's default port, so a plain start already matches:
+
+```sh
+ebusd --device=/dev/ttyUSB0          # USB adapter, port 8888 by default
+ebusd --device=enh: --port=8888      # enhanced network adapter
+```
+
+Docker users must publish the port (`-p 8888:8888`) and pass the adapter
+(`--device /dev/ttyUSB0`).
+
+### Checking the connection
+
+From any machine on the LAN:
+
+```sh
+telnet 192.168.1.35 8888    # then type: info
+```
+
+The daemon answers with its version and the adapter state ("signal" ...).
+The viewer does the same check at startup (`Configuration: ebusd ...` in
+`logs/viewer.log`), and the 🔴 Live / Hunt poll buttons give an immediate
+read on the bus.
+
+## Acknowledgements
+
+This tool was developed through intensive use of Mistral AI (Vibe Work):
+not a single line of code was written by hand. Specification, the Python
+package (dump, decoding, viewer server), the whole web UI (Hunt mode
+included) and this documentation are entirely AI-written, iterated on
+with the assistant through specification, review and testing.

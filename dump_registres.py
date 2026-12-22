@@ -55,6 +55,9 @@ def main():
                     help="read only the registers defined in the config CSV")
     ap.add_argument("--list", action="store_true",
                     help="read only the registers from the dump: registers: section of ebusd.conf.yaml")
+    ap.add_argument("--hunt", action="store_true",
+                    help="read only the hunt list (hunt table of the database, "
+                         "maintained by the viewer's Hunt view)")
     ap.add_argument("--errors-only", action="store_true",
                     help="read only the registers that went in error in dump_erreurs_*.csv")
     ap.add_argument("--errors-window", type=float, default=24,
@@ -72,7 +75,19 @@ def main():
 
     # ---- 1. List of registers to read ----
     t0 = time.time()
+    if args.hunt:
+        # hunt list from the database (viewer Hunt view) -> strict list mode
+        hunt_regs = dbstore.hunt_list()
+        if not hunt_regs:
+            log("Hunt list is empty: add registers in the viewer's Hunt view first.")
+            sys.exit(1)
+        config.DUMP_LIST = hunt_regs
+        args.list = True
+        log(f"Hunt mode: {len(hunt_regs)} registers from the database hunt table")
     lst, known, enums = reglist.build(args, log)
+    if args.hunt:
+        # echo the actual hunt list (id + CSV name when known)
+        log("Hunt list: " + ", ".join(r + (f" ({known[r]})" if r in known else "") for r in lst))
     log(f"Configuration : ebusd {config.EBUSD_IP}:{config.EBSD_PORT}")
     log(f"Config CSV: {config.CFG_CSV}")
     log(f"Registers to read: {len(lst)}"

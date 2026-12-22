@@ -12,19 +12,29 @@
   #bar input, #bar select { padding: 3px 6px; border-radius: 4px; border: none; }
   #bar button { padding: 5px 14px; border-radius: 4px; border: none; background: #ff9f1c; font-weight: bold; cursor: pointer; }
   #main { display: flex; flex: 1; overflow: hidden; }
-  #left { width: 46%; overflow: auto; min-width: 20%; }
+  #left { width: 46%; min-width: 20%; display: flex; flex-direction: column; overflow: hidden; }
+  #tblWrap { flex: 1 1 auto; overflow: auto; }
+  /* hunt charts (bottom-left): one chart per group of comparable registers */
+  #huntCharts { display: none; flex: none; max-height: 55%; overflow-y: auto; border-top: 2px solid #2a9d3f; background: #fff; }
+  .huntGrp { padding: 2px 8px 4px; }
+  .huntGrp .gtitle { font-size: 11px; color: #555; margin: 2px 0 0; cursor: pointer; }
+  .huntGrp canvas { height: 150px; }
   #vsplit { flex: none; width: 7px; background: #d0d8e0; cursor: col-resize; }
   #hsplit { flex: none; height: 7px; background: #d0d8e0; cursor: row-resize; }
   #vsplit:hover, #hsplit:hover { background: #ff9f1c; }
   .vbtn.active { background: #16324f; color: #fff; border-color: #16324f; }   /* active view */
   #tbl th, #tbl td { white-space: nowrap; }   /* truncated columns -> horizontal scroll */
-  #tbl td.wrap { white-space: normal; max-width: 2340px; overflow-wrap: anywhere; }   /* long format values -> wrap (3x) */
+  #tbl td.wrap { white-space: normal; min-width: 320px; max-width: 2340px; overflow-wrap: anywhere; }   /* long format values -> wrap (3x), min-width keeps the format column readable */
   /* collapsed filter row: overlays the table, never widens the columns */
   #tbl tr.fltrow th { padding: 0; height: 20px; position: sticky; top: 24px; z-index: 5; }   /* stays visible under the titles when scrolling */
   #tbl thead tr:first-child th { z-index: 6; }   /* title row above the filter row */
   #tbl tr.fltrow .fltOv { position: absolute; top: 1px; left: 2px; z-index: 5; white-space: nowrap; background: #fff; }
   #tbl tr.fltrow .fltOv:focus-within, #tbl tr.fltrow .fltOv:hover { z-index: 20; }
   .deadbdg { background: #8a94a0; color: #fff; font-size: 9px; padding: 0 3px; border-radius: 3px; vertical-align: middle; }
+  /* sub-counters (fields of an encompassing telegram): gray italic, indented;
+     the parent register stays bold */
+  .subrow td { color: #8a94a0; font-style: italic; }
+  .subrow td:first-child, .subrow td:nth-child(2) { padding-left: 18px; }
   #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
   #chartBox { flex: 1; position: relative; min-height: 240px; padding: 8px; }
   #detail { height: 40%; overflow: auto; border-top: 2px solid #16324f; padding: 8px; font-family: Consolas; font-size: 12px; }
@@ -115,7 +125,10 @@
   <span id="status"></span>
 </div>
 <div id="main">
-  <div id="left"><table id="tbl"><thead id="thead"></thead><tbody></tbody></table></div>
+  <div id="left">
+    <div id="tblWrap"><table id="tbl"><thead id="thead"></thead><tbody></tbody></table></div>
+    <div id="huntCharts"></div>
+  </div>
   <div id="vsplit" title="drag to resize the list / chart panes"></div>
   <div id="right">
     <div id="chartBox"><canvas id="chart"></canvas></div>
@@ -137,9 +150,20 @@
         <option value="10000">10 s</option>
         <option value="30000">30 s</option>
       </select>
+      <label title="hunt poll stops automatically after this duration">max
+        <select id="hMax">
+          <option value="5">5 min</option>
+          <option value="10" selected>10 min</option>
+          <option value="30">30 min</option>
+          <option value="60">60 min</option>
+          <option value="0">no limit</option>
+        </select>
+      </label>
       <button onclick="huntStart()" title="poll every hunted register on the bus and record the answers in the history">▶ Poll hunt</button>
       <button onclick="huntStop()">⏹</button>
+      <span id="huntState" title="hunt polling status"></span>
       <button onclick="huntChartReload()" title="reload the history into the hunt chart">↻ Chart</button>
+      <button onclick="huntClear()" title="remove every register from the hunt list (sqlite + local)" style="float:right">🗑 Clear list</button>
     </div>
     <div id="hsplit" title="drag to resize the chart / detail panes"></div>
     <div id="detail">Click a register for details (formats + IEEE754 float trials).</div>
@@ -216,6 +240,8 @@ async function init() {
     // No default end date: always see the latest measurements
     document.getElementById('status').textContent = `  ${st.n} measurements, ${st.mn} → ${st.mx}  (${st.nerr} errors)`;
     huntRenderChips();   // hunt panel state (list chips + filter button)
+  huntStateUpdate();    // polling status badge (stopped until ▶ Poll hunt)
+  huntSyncServer();    // merge the hunt list with the sqlite hunt table
     loadData();
     // circuit dropdown (2nd CSV column: boiler, dhw, broadcast...)
     try {
@@ -453,6 +479,8 @@ function setView(v) {
   for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres'], ['vHunt','hunt']])
     document.getElementById(id).classList.toggle('active', view === name);
   document.getElementById('huntBox').style.display = (view === 'hunt') ? 'block' : 'none';
+  document.getElementById('huntCharts').style.display = (view === 'hunt') ? 'block' : 'none';
+  if (view === 'hunt') huntChartSync();   // keep the groups current (unit/scale)
   loadData();
 }
 function page(d) { pageIdx = Math.max(0, pageIdx + d); loadData(true); }
@@ -511,8 +539,8 @@ function renderMesures() {
     const v = vw.value;
     shown++;
     const tr = document.createElement('tr');
-    if (sel.has(m.register)) tr.className = 'sel';
-    tr.innerHTML = `<td>${m.timestamp}</td><td><b>${m.register}</b></td><td>${m.csv_id || ''}</td>
+    tr.className = (m.sub ? 'subrow' : '') + (sel.has(m.register) ? ' sel' : '');
+    tr.innerHTML = `<td>${m.timestamp}</td><td>${m.sub ? '' : '<b>'}${m.register}${m.sub ? '' : '</b>'}</td><td>${m.csv_id || ''}</td>
       <td>${m.enum || ''}</td><td${m.erreur ? '' : durTitle(v, m.unit)}>${m.erreur ? '<span style="color:#c1121f">⚠ ' + m.erreur + '</span>' : v}</td><td>${m.unit || ''}</td><td>${m.reply ?? ''}</td>
       <td>${m.val_mismatch ? '<span style="color:#b35c00">⚠ ' + m.val_mismatch + '</span>' : ''}</td>`;
     tr.onclick = () => detail(m.register);
@@ -536,6 +564,7 @@ async function loadRegs() {
     rows.forEach(r => {
       r.dmax = Math.max(...dcols.map(c => r[c] || 0));
       r.fmt = fmtCol(document.getElementById('fFmt').value, r);
+      huntInfo[r.register] = { unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val };
     });
     if (document.getElementById('fMoving').checked) rows = rows.filter(r => r.dmax > 1);
     renderRegs();   // also updates the status line (registers + column filter)
@@ -572,8 +601,8 @@ function renderRegs() {
   }
   for (const r of ordered) {
     const tr = document.createElement('tr');
-    if (sel.has(r.register)) tr.className = 'sel';
-    tr.innerHTML = `<td><b>${r.register}</b>${r.dead && !r.sub ? ' <span class="deadbdg" title="unimplemented: never a real value, ' + r.n_0100 + ' empty (0100) answers">dead</span>' : ''}</td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
+    tr.className = (r.sub ? 'subrow' : '') + (sel.has(r.register) ? ' sel' : '');
+    tr.innerHTML = `<td>${r.sub ? '' : '<b>'}${r.register}${r.sub ? '' : '</b>'}${r.dead && !r.sub ? ' <span class="deadbdg" title="unimplemented: never a real value, ' + r.n_0100 + ' empty (0100) answers">dead</span>' : ''}</td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
       <td class="${r.dmax > 1 ? 'bouge' : 'inv'}">${stTxt(r)}</td>
       <td style="color:#888">${r.last_raw ?? ''}</td><td${durTitle(r.last_val, r.unit)}><b>${r.last_val ?? ''}</b></td><td style="color:#a86"${r.prev_ts ? ` title="previous different value: ${r.prev_ts}"` : ''}>${r.prev_val ?? ''}</td><td>${r.unit ?? ''}</td><td class="wrap">${r.fmt_used || r.fmt || ''}</td>`;
     tr.onclick = () => detail(r.register);
@@ -687,8 +716,9 @@ function liveClear() { if (liveData) liveData.length = 0; if (liveChart) liveCha
 // ---- HUNT mode: track a list of registers (dedicated tab) ----
 let huntList = JSON.parse(localStorage.getItem('huntList') || '[]');
 let huntFilter = localStorage.getItem('huntFilter') === '1';
-let huntTimer = null, huntChart = null;
+let huntTimer = null, huntCharts = [], huntSig = '', huntEnd = 0;
 const huntData = {};   // reg -> live points [{x: Date, y, ts, reg}]
+const huntInfo = {};   // reg -> {unit, name, last_val} from the registers table
 const HUNT_COLORS = ['#d62828', '#1b6ca8', '#2a9d3f', '#e09f00', '#7b2cbf',
                      '#c1121f', '#0a866d', '#b5179e', '#5f0f40', '#184e77'];
 
@@ -706,13 +736,16 @@ function huntRenderChips() {
 }
 function huntAdd() {
   const el = document.getElementById('hReg');
+  const added = [];
   for (const t of el.value.split(/[\s,;]+/)) {
     const r = t.trim().toLowerCase();
-    if (/^[0-9a-f]{4}$/.test(r) && !huntList.includes(r)) huntList.push(r);
+    if (/^[0-9a-f]{4}$/.test(r) && !huntList.includes(r)) { huntList.push(r); added.push(r); }
   }
   el.value = '';
   huntList.sort();
   huntSave(); huntRenderChips();
+  // sqlite is the source of truth (shared between browsers, used by dump --hunt)
+  for (const r of added) api({ view: 'hunt_add', reg: r }).catch(() => {});
   huntChartReload();
   if (view === 'hunt') loadHunt();
 }
@@ -720,10 +753,53 @@ function huntRemove(reg) {
   huntList = huntList.filter(r => r !== reg);
   delete huntData[reg];
   huntSave(); huntRenderChips();
+  api({ view: 'hunt_remove', reg }).catch(() => {});
   huntChartReload();
   if (view === 'hunt') loadHunt();
 }
+// Merge the local hunt list (localStorage) with the database at startup:
+// the database wins for sharing (browsers/ports) and dump --hunt.
+async function huntSyncServer() {
+  try {
+    const srv = await api({ view: 'hunt_list' }) || [];
+    const merged = [...new Set([...huntList, ...srv])].sort();
+    for (const r of merged) if (!srv.includes(r)) await api({ view: 'hunt_add', reg: r });
+    const changed = merged.length !== huntList.length || merged.some((r, i) => r !== huntList[i]);
+    if (changed) {
+      huntList = merged; huntSave(); huntRenderChips();
+      huntChartReload();
+      if (view === 'hunt') loadHunt();
+    }
+  } catch (e) { /* viewer not reachable yet: keep the localStorage list */ }
+}
 function huntToggleFilter() { huntFilter = !huntFilter; huntSave(); huntRenderChips(); loadData(); }
+// Empty the hunt list everywhere (sqlite table + local cache + charts)
+function huntClear() {
+  if (!huntList.length) return;
+  if (!confirm('Remove all ' + huntList.length + ' registers from the hunt list?')) return;
+  for (const r of [...huntList]) api({ view: 'hunt_remove', reg: r }).catch(() => {});
+  huntList = [];
+  for (const k of Object.keys(huntData)) delete huntData[k];
+  huntSave(); huntRenderChips(); huntChartBuild();   // rebuilds to zero groups
+  if (view === 'hunt') loadHunt();
+}
+// Polling status badge next to the ▶ / ⏹ buttons
+function huntStateUpdate() {
+  const s = document.getElementById('huntState');
+  if (!s) return;
+  if (huntTimer) {
+    let t = '● hunting every ' + (parseInt(document.getElementById('hInt').value) / 1000) + ' s';
+    if (huntEnd) {   // countdown to the automatic stop
+      const left = Math.max(0, Math.round((huntEnd - Date.now()) / 1000));
+      t += ' — ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' left';
+    }
+    s.textContent = t;
+    s.style.color = '#2a9d3f';
+  } else {
+    s.textContent = '○ stopped';
+    s.style.color = '#888';
+  }
+}
 function huntRefNow() {
   const n = new Date(), p2 = x => String(x).padStart(2, '0');
   document.getElementById('fMvSince').value =
@@ -743,25 +819,79 @@ async function loadHunt() {
     rows.forEach(r => {
       r.dmax = Math.max(...dcols.map(c => r[c] || 0));
       r.fmt = fmtCol(document.getElementById('fFmt').value, r);
+      huntInfo[r.register] = { unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val };
     });
     renderRegs();
+    huntChartSync();   // unit info may have changed the grouping
   } catch (e) { document.getElementById('status').textContent = 'ERROR: ' + e.message; }
 }
 
-// Hunt chart: one line per hunted register (history + live polled points)
+// Hunt charts: registers grouped by unit and value scale (one chart per group,
+// so wildly different ranges never share a y axis), stacked at the bottom-left.
+// Clicking a line (or a group title) opens the register detail view.
+function huntGroups() {
+  const gs = {};
+  for (const reg of huntList) {
+    const pts = huntData[reg] || [];
+    const info = huntInfo[reg] || {};
+    const unit = (info.unit || '').trim();
+    let mx = 0;
+    for (const p of pts) mx = Math.max(mx, Math.abs(p.y || 0));
+    if (!mx) { const v = parseFloat(info.last_val); if (isFinite(v)) mx = Math.abs(v); }
+    // value-scale bucket: state bits / units / tens / hundreds / thousands
+    const mag = !mx ? -1 : mx < 2 ? 0 : mx < 20 ? 1 : mx < 200 ? 2 : mx < 2000 ? 3 : 4;
+    const key = unit + '|' + mag;
+    if (!gs[key]) gs[key] = { unit, mag, regs: [] };
+    gs[key].regs.push(reg);
+  }
+  return Object.values(gs)
+    .sort((a, b) => (a.unit || '~').localeCompare(b.unit || '~') || a.mag - b.mag);
+}
+function huntChartDestroy() {
+  for (const c of huntCharts) c.destroy();
+  huntCharts = [];
+}
 function huntChartBuild() {
-  if (chart) { chart.destroy(); chart = null; }
-  if (liveChart) { liveChart.destroy(); liveChart = null; }
-  if (huntChart) { huntChart.destroy(); huntChart = null; }
-  huntChart = new Chart(document.getElementById('chart'), {
-    type: 'line',
-    data: { datasets: huntList.map((r, i) => ({
-      label: r, data: huntData[r] || (huntData[r] = []),
-      borderWidth: 2, pointRadius: 0, tension: .2,
-      borderColor: HUNT_COLORS[i % HUNT_COLORS.length] })) },
-    options: { animation: false, parsing: false, onClick: chartPoint,
-      scales: { x: xOpts(), y: { beginAtZero: false } } }
-  });
+  huntChartDestroy();
+  const box = document.getElementById('huntCharts');
+  box.innerHTML = '';
+  huntSig = '';
+  for (const g of huntGroups()) {
+    huntSig += (g.unit || '~') + '|' + g.mag + ':' + g.regs.join(',') + ';';
+    const div = document.createElement('div');
+    div.className = 'huntGrp';
+    const title = (g.unit || 'no unit')
+      + (g.mag === 0 ? ' — states (<2)' : g.mag > 0 ? ' — values <' + Math.pow(10, g.mag) : ' — no data yet');
+    div.innerHTML = '<div class="gtitle" title="click a register line (or here) for its detail view">'
+      + title + '</div><canvas></canvas>';
+    box.appendChild(div);
+    const ch = new Chart(div.querySelector('canvas'), {
+      type: 'line',
+      data: { datasets: g.regs.map((r, i) => {
+        const name = (huntInfo[r] && huntInfo[r].name) ? ' ' + huntInfo[r].name : '';
+        return { label: r + name, reg: r,
+                 data: huntData[r] || (huntData[r] = []),
+                 borderWidth: 2, pointRadius: 0, tension: .2,
+                 borderColor: HUNT_COLORS[i % HUNT_COLORS.length] };
+      }) },
+      options: { animation: false, parsing: false, maintainAspectRatio: false,
+        onClick: (evt, els, c) => {   // click a line -> register detail view
+          const el = els[0];
+          if (!el) return;
+          const reg = c.data.datasets[el.datasetIndex].reg;
+          if (reg) detail(reg, false);
+        },
+        scales: { x: xOpts(), y: { beginAtZero: false } } }
+    });
+    huntCharts.push(ch);
+  }
+}
+// rebuild only when the grouping actually changed (a register moved scale)
+function huntChartSync() {
+  let sig = '';
+  for (const g of huntGroups()) sig += (g.unit || '~') + '|' + g.mag + ':' + g.regs.join(',') + ';';
+  if (sig !== huntSig) huntChartBuild();
+  for (const c of huntCharts) c.update('none');
 }
 async function huntChartReload() {
   const from = document.getElementById('fFrom').value || '';
@@ -780,7 +910,6 @@ async function huntChartReload() {
     } catch (e) { /* keep the register empty */ }
   }
   huntChartBuild();
-  if (huntChart) huntChart.update('none');
 }
 
 // Hunt poll: query every hunted register on the bus (sequential, ebusd answers
@@ -801,17 +930,31 @@ async function huntPollOnce() {
       }
     } catch (e) { /* bus error on this register: skip this round */ }
   }
-  if (huntChart) huntChart.update('none');
+  if (huntCharts.length) huntChartSync();
+  huntStateUpdate();   // countdown of the "N:NN left" badge
+  // maximum hunt duration: stop automatically when the time is up
+  if (huntEnd && Date.now() >= huntEnd) {
+    huntStop();
+    document.getElementById('status').textContent = 'Hunt poll: maximum duration reached, stopped.';
+    return;
+  }
+  // refresh the left table too (hunt, registers or measurements view),
+  // throttled to ~2 s so fast polls (1 s) don't re-render more than needed
+  if (Date.now() - huntTblT > 2000) { huntTblT = Date.now(); loadData(true); }
 }
+let huntTblT = 0;
 function huntStart() {
   huntStop();
   if (!huntList.length) { document.getElementById('detail').textContent = 'Hunt list is empty: add registers first.'; return; }
   for (const r of huntList) if (!huntData[r]) huntData[r] = [];
+  const maxMin = parseInt(document.getElementById('hMax').value);
+  huntEnd = maxMin ? Date.now() + maxMin * 60000 : 0;   // 0 = no limit
   huntChartBuild();
   huntPollOnce();
   huntTimer = setInterval(huntPollOnce, parseInt(document.getElementById('hInt').value));
+  huntStateUpdate();
 }
-function huntStop() { if (huntTimer) { clearInterval(huntTimer); huntTimer = null; } }
+function huntStop() { if (huntTimer) { clearInterval(huntTimer); huntTimer = null; } huntEnd = 0; huntStateUpdate(); }
 function toggleSel(reg, csv) {
   if (sel.has(reg)) sel.delete(reg); else sel.set(reg, {csv: csv || '', fmt: 'auto'});
   if (view === 'registres') renderRegs(); else loadData(true);
@@ -924,8 +1067,8 @@ function ttLabel(ctx, emap) {
 // quiet = auto-plot from detail(): keep the detail panel untouched, and never
 // touch the live-poll chart (opening a detail while polling leaves it alone)
 async function plotOne(reg, quiet) {
-  if (quiet) { if (liveChart || (huntChart && huntTimer)) return; }
-  else { stopPoll(); if (huntChart && !huntTimer) { huntChart.destroy(); huntChart = null; } }
+  if (quiet) { if (liveChart) return; }   // hunt charts have their own pane: no conflict anymore
+  else { stopPoll(); }   // hunt charts live in their own bottom-left pane
   const fmt = document.getElementById('fFmt').value;
   const from = document.getElementById('fFrom').value || '';
   const to = document.getElementById('fTo').value || '';

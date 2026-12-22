@@ -88,6 +88,7 @@ def dispatch(q):
                 for f in dec:
                     if f.get("name") in [nf["name"] for nf in named]:
                         sub = dict(r)
+                        sub["sub"] = True
                         sub["csv_id"] = (r.get("csv_id") or "") + " \u00b7 " + f["name"]
                         v = f.get("value")
                         sub["val_dec"] = "" if v is None else str(v)
@@ -286,6 +287,14 @@ def dispatch(q):
     elif view == "csvids":
         out = dbstore.db_json("SELECT DISTINCT csv_id FROM mesures"
                               " WHERE csv_id IS NOT NULL AND csv_id <> '' ORDER BY csv_id")
+    elif view == "hunt_list":
+        # registers currently hunted (source of truth: sqlite, shared with --hunt)
+        out = json.dumps(dbstore.hunt_list())
+    elif view in ("hunt_add", "hunt_remove"):
+        reg = (q.get("reg") or "").strip().lower()
+        if re.match(r"^[0-9a-f]{4}$", reg):
+            (dbstore.hunt_add if view == "hunt_add" else dbstore.hunt_remove)(reg)
+        out = json.dumps(dbstore.hunt_list())
     elif view == "read":
         # Immediate register read on the ebusd bus, with field decoding
         reg = q.get("reg", "")

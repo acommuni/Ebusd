@@ -129,3 +129,41 @@ def check_db():
             con.close()
         except sqlite3.Error as e:
             print("WARNING: cannot read for now:", e)
+
+
+def _hunt_con():
+    """Opens the database and makes sure the hunt table exists."""
+    con = connect()
+    con.execute("CREATE TABLE IF NOT EXISTS hunt ("
+                "register TEXT PRIMARY KEY, added TEXT)")
+    return con
+
+
+def hunt_list():
+    """Registers currently hunted (sorted). Shared by the viewer and --hunt."""
+    con = _hunt_con()
+    try:
+        return [r[0] for r in con.execute("SELECT register FROM hunt ORDER BY register")]
+    finally:
+        con.close()
+
+
+def hunt_add(reg):
+    """Adds a register to the hunt list (ignored if already there)."""
+    con = _hunt_con()
+    try:
+        con.execute("INSERT OR IGNORE INTO hunt (register, added) "
+                    "VALUES (?, datetime('now', 'localtime'))", (reg,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def hunt_remove(reg):
+    """Removes a register from the hunt list."""
+    con = _hunt_con()
+    try:
+        con.execute("DELETE FROM hunt WHERE register = ?", (reg,))
+        con.commit()
+    finally:
+        con.close()
