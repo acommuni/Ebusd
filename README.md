@@ -1,14 +1,16 @@
 # Ebusd: eBUS Register Audit (Chaffoteaux Serelia Green boiler)
 
 Tools to discover the eBUS registers of a boiler through [ebusd](https://github.com/john30/ebusd),
-massive multi-format dumping to SQLite/CSV, and a local web viewer for analysis.
+massive multi-format dumping to SQLite/CSV, and a local web viewer for analysis: how many measurements exist, how they spread over time, which
+registers are dead or undocumented, and which CSV definitions were never
+confirmed by a single read on this boiler.
 
 ## In short: two tools
 
 | | **The dump** (`dump_registres.py`, scripts `dump_*.bat`/`.sh`) | **The viewer** (`viewer.py`, `viewer.bat`) |
 |---|---|---|
 | Purpose | Read registers on the bus through ebusd and store everything | Explore, validate and interrogate, in the browser |
-| Main functions | Full audit of the address ranges; restricted modes (CSV only, explicit list, registers in error, live registers, **hunt list**); every answer decoded in all plausible formats (UCH, BCD, UIN/SIN LE/BE, /10 variants) and stored in SQLite + CSV logs; dead-register detection, error tracking, cycle/time summaries | Three views (Measurements, Registers, 🎯 Hunt) with column filters, sort, pagination; per-register detail (CSV definitions, decoded fields, IEEE754 trials, history); main chart + live poll of one register; **Hunt mode**: grouped charts by unit/scale, poll with max duration, list stored in SQLite, dumpable from the command line; direct ebusd queries (probe, read) recorded in the history |
+| Main functions | Full audit of the address ranges; restricted modes (CSV only, explicit list, registers in error, live registers, **hunt list**); every answer decoded in all plausible formats (UCH, BCD, UIN/SIN LE/BE, /10 variants) and stored in SQLite + CSV logs; dead-register detection, error tracking, cycle/time summaries | Four views (Measurements, Registers, 🎯 Hunt, 📊 Stats) with column filters, sort, pagination; per-register detail (CSV definitions, decoded fields, IEEE754 trials, history); main chart + live poll of one register; **Hunt mode**: grouped charts by unit/scale, poll with max duration, list stored in SQLite, dumpable from the command line; direct ebusd queries (probe, read) recorded in the history |
 | Typical use | `dump_registres.bat` for hours in the background, `dump_alive.bat` to skip dead addresses, `dump_hunt.bat` to watch a specific list | `viewer.bat` then http://localhost:8787: filter what the dump collected, validate registers during real events (heating cycle, DHW draw), document them in the CSV |
 | Writes | SQLite database + `logs/dump_*.csv` | nothing but the database (hunt list, probed/queried measurements) |
 
@@ -194,7 +196,7 @@ The browser screen is split into four areas:
 | Area | Content |
 |---|---|
 | **Top blue bar** | Filters common to all views, format selector, view buttons, pagination, plot/live controls (detailed below) |
-| **Left table** | The active view's table: Measurements (raw history), Registers (one row per register, sub-counters gray and indented), or Hunt (the registers of the hunt list) |
+| **Left table** | The active view's table: Measurements (raw history), Registers (one row per register, sub-counters gray and indented), Hunt (the registers of the hunt list), or Stats (summary cards) |
 | **Bottom-left (Hunt view)** | The hunt charts: one chart per group of registers sharing the same unit and value scale |
 | **Right pane** | The main chart (plotted selection or clicked register), the 🔴 Live banner when polling, and the detail panel of the clicked register (CSV definitions, decoded fields, history, IEEE754 trials) |
 
@@ -246,6 +248,27 @@ setback...).
   from the command line, with the same cycle/decoding pipeline as the other
   dump scripts: useful to hunt unattended (e.g. `dump_hunt.bat 240` for the
   whole night) while the viewer stays open.
+- **1×**: single immediate round on the whole hunt list (no periodic poll),
+  with a progress bar showing the registers read in the current cycle. The
+  progress bar is also displayed during a normal poll.
+
+**📊 Stats**: the health check of the whole audit, on one screen. The main
+chart becomes an **histogram of the measurements over time** (one bar per hour
+if the history spans less than 3 days, one bar per day otherwise, whole
+history regardless of the filters), and the left table is replaced by summary
+cards:
+
+- **Measurements**: total count, in error, first/last measurement, span covered.
+- **Registers**: alive (at least one real value on the bus), split into
+  *moving* (more than one distinct value in any format column) and *invariant*;
+  dead (never a value, at the `dead_count` threshold of empty "0100" answers);
+  possibly dead; gaps only. Same classification as the Registers view, but
+  computed over the whole history.
+- **CSV definitions**: registers with/without a `csv_id`, definitions present
+  in the CSV, and the list of registers **defined in the CSV but never read on
+  this boiler** (absent hardware or outside the audit ranges) — the TODO list
+  for a new dump session.
+- Hunt list size.
 
 Auto-refresh every 30 s while the dump is running.
 
@@ -269,7 +292,7 @@ Every element of the blue bar at the top applies to the active view
 | **🔎 probe** + **Query** | Reads a register directly on the bus (hex ID), even if it has no measurement yet: the answer is decoded and added to the history. |
 | **+ Filter** | Advanced filter builder: pick a column, an operator (=, ≠, contains, starts with, <, >, is empty, is non-empty) and a value, ✓ adds it as a removable chip (several chips combine). |
 | **Format** | Decoding used to display/plot the values: `auto` (best known format for the register), a specific column (uch, bcd, uin_le/10, ...) or the raw hex `reply`. |
-| **Measurements / Registers / 🎯 Hunt** | View switch (Hunt adds its own green bar, see above). |
+| **Measurements / Registers / 🎯 Hunt / 📊 Stats** | View switch (Hunt adds its own green bar, Stats replaces the table with summary cards, see above). |
 | **◀ ▶** + **Load** | Pagination of the Measurements table (1000 rows/page) and manual reload. |
 | **📈 Plot selection** | Plots the registers selected by double-click in the main chart. |
 | **🔴 Live** + interval + ▶/⏹ | Polls a single register on the bus, from 0.5 s to 60 s, and draws it live in the main chart. |
@@ -284,7 +307,7 @@ also feeds the tables and charts):
 | Control | What it does |
 |---|---|
 | **📡 Query ebusd** (detail panel of a register) | Immediate read of the open register on the bus. The raw hex answer and the decoded fields (name, value, unit) are shown next to the button, and the answer is inserted into the history. |
-| **🔎 probe + Query** (top bar, or Enter in the field) | Same immediate read, for *any* register, even one that has no measurement yet: the quick way to test an address discovered in an audit. Invalid/absent answers are reported as such. |
+| **🔎 probe + Query** (top bar, or Enter in the field) | Same immediate read, for *any* register, even one that has no measurement yet: the quick way to test an address discovered in an audit. Accepts a plain hex ID (`63a2`) or a full hex command (`3c20010263a2`, `hex 3c 2001 02 6226`) sent raw to ebusd. Invalid/absent answers are reported as such. |
 | **🔴 Live** (top bar) | Polls one register repeatedly (0.5 s to 60 s), shows the live value in an orange banner and draws the points in the main chart. ⏹ stops it. |
 | **▶ Poll hunt** (Hunt bar) | Polls the whole hunt list sequentially (1 to 30 s, maximum duration 10 min by default), draws the grouped hunt charts and records every answer in the history. |
 
