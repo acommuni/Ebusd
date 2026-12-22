@@ -123,11 +123,11 @@ r,dhw,dhw_real_temp,DHW real temp,37,fe,2010,6147,,s,U3N,10,°C,,,,,,,,,,,,,,,,,
 # Every 25s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Conflict with dhw_real_temp,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 #r,dhw,dhw_real_temp_boiler_status,DHW real temp and boiler status,37,fe,2010,6147,dhw_real_temp,s,U3N,10,°C,,_c04b,s,IGN:2,,,Boiler status,boiler_status,s,boiler_status,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,dhw,dhw_comfort_mode_status,DHW comfort mode status,37,fe,2010,d746,dhw_comfort_mode_status ,s,BCD:2,0=off;2=on,,,_da46,s,IGN:2,,,unknown,da46,s,UIN,150=UKN,,,_dc46,s,IGN:2,,,unknown,dc46,s,UIN,75=UKN,,,_de46,s,IGN:2,,,unknown,de46,s,UIN,75=UKN,,
+r,dhw,dhw_comfort_mode_status,DHW comfort mode status,37,fe,2010,d746,_ignored,,IGN:1,,,,dhw_comfort_mode_status,s,BCD,0=off;2=on,,,_da46,s,IGN:2,,,unknown,da46,s,UIN,150=UKN,,,_dc46,s,IGN:2,,,unknown,dc46,s,UIN,75=UKN,,,_de46,s,IGN:2,,,unknown,de46,s,UIN,75=UKN,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 5s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # About ‘boiler_status’ repeat : mandatory since we use a template (entity_id will be ebusd_boiler_boiler_status_boiler_status),,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,boiler_status,Boiler status,37,fe,2010,c04b,boiler_status,s,boiler_status,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,boiler_status,Boiler status,37,fe,2010,c04b,_ignored,,IGN:1,,,,Boiler status,s,boiler_status,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 4min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,boiler,settings_change_counter,Settings change counter,37,fe,2010,d140,,s,UIN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 20s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -139,14 +139,14 @@ r,boiler,burner_heat_life_time,Burner heat life time,,3c,2000,4bd1,,s,IGN:1,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ## Dump registers into broadcast messages,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 5s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,heat_request_status_1,Heating request status z1-z4,37,fe,2010,0191,z1_heat_request_status,s,BCD,0=off;1=on,,,,z2_heat_request_status,s,BCD,0=off;1=on,,
-r,boiler,heat_request_status_2,Heating request status z5-z7,37,fe,2010,0591,z5_heat_request_status,s,BCD:2,0=off;1=on,,,_0691,s,IGN:2,,,,z6_heat_request_status,s,BCD:2,0=off;1=on,,,_0791,s,IGN:2,,,,z7_heat_request_status,s,BCD:2,0=off;1=on,,,,,,,,,,,,,,
+r,boiler,heat_request_status_1,Heating request status z1-z4,37,fe,2010,0191,_ignored,,IGN:1,,,,z1_heat_request_status,s,BCD,0=off;1=on,,,,z2_heat_request_status,s,BCD,0=off;1=on,,
+r,boiler,heat_request_status_2,Heating request status z5-z7,37,fe,2010,0591,_ignored,,IGN:1,,,,z5_heat_request_status,s,BCD,0=off;1=on,,,_0691,s,IGN:2,,,,z6_heat_request_status,s,BCD:2,0=off;1=on,,,_0791,s,IGN:2,,,,z7_heat_request_status,s,BCD:2,0=off;1=on,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 25s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,boiler,hot_water_target_temp_1,Water computed target temp z1-z3,37,fe,2010,6197,z1_target_temp,s,S3N,10,°C,,_6297,s,IGN:2,,,,z2_target_temp,s,S3N,10,°C,,_6397,s,IGN:2,,,,z3_target_temp,s,S3N,10,°C,,,,,,,,,,,,,
-r,boiler,hot_water_target_temp_2,Water computed target temp z4-z6,37,fe,2010,6497,z4_target_temp,s,S3N,10,°C,,_6497,s,IGN:2,,,,z5_target_temp,s,S3N,10,°C,,_6697,s,IGN:2,,,,z6_target_temp,s,S3N,10,°C,,,,,,,,,,,,,
-r,boiler,hot_water_target_temp_3,Water computed target temp z7,37,fe,2010,6797,z7_target_temp,s,S3N,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,hot_water_target_temp_2,Water computed target temp z4-z6,37,fe,2010,6497,_ignored,,IGN:1,,,,z4_target_temp,s,SIN,10,°C,,_6497,s,IGN:2,,,,z5_target_temp,s,S3N,10,°C,,_6697,s,IGN:2,,,,z6_target_temp,s,S3N,10,°C,,,,,,,,,,,,,
+r,boiler,hot_water_target_temp_3,Water computed target temp z7,37,fe,2010,6797,_ignored,,IGN:1,,,,z7_target_temp,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 30min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -155,27 +155,27 @@ b,boiler,dump_panel,Heating status,37,fe,2020,0120,heating_status,s,BCD,0=off;1=
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 b,boiler,thermoregulation_1,Thermoregulation type z1-z4,37,fe,2020,c079,z1_thermoreg_type,s,thermoreg_type,,,,_c07a,s,IGN:2,,,Z2 Thermoregulation type,z2_thermoreg_type,s,thermoreg_type,,,,_c07b,s,IGN:2,,,Z3 Thermoregulation type,z3_thermoreg_type,s,thermoreg_type,,,,_c07c,s,IGN:2,,,Z4 Thermoregulation type,z4_thermoreg_type,s,thermoreg_type,,,
-b,boiler,thermoregulation_2,Thermoregulation type z5-z7 ; Room temp influence z1,37,fe,2020,c07d,z5_thermoreg_type,s,thermoreg_type,,,,_c07e,s,IGN:2,,,Z6 Thermoregulation type,z6_thermoreg_type,s,thermoreg_type,,,,_c07f,s,IGN:2,,,Z7 Thermoregulation type,z7_thermoreg_type,s,thermoreg_type,,,,_c279,s,IGN:2,,,Z1 Room temp influence,z1_room_temp_infl,s,UCH,,,
+b,boiler,thermoregulation_2,Thermoregulation type z5-z7 ; Room temp influence z1,37,fe,2020,c07d,_ignored,,IGN:1,,,,z5_thermoreg_type,s,thermoreg_type,,,,_c07e,s,IGN:2,,,Z6 Thermoregulation type,z6_thermoreg_type,s,thermoreg_type,,,,_c07f,s,IGN:2,,,Z7 Thermoregulation type,z7_thermoreg_type,s,thermoreg_type,,,,_c279,s,IGN:2,,,Z1 Room temp influence,z1_room_temp_infl,s,UCH,,,
 b,boiler,thermoregulation_3,Room temp influence z2-z5,37,fe,2020,c27a,z2_room_temp_infl,s,UCH,,,,_c27b,s,IGN:2,,,Z3 Room temp influence,z3_room_temp_infl,s,UCH,,,,_c27c,s,IGN:2,,,Z4 Room temp influence,z4_room_temp_infl,s,UCH,,,,_c27d,s,IGN:2,,,Z5 Room temp influence,z5_room_temp_infl,s,UCH,,,
-b,boiler,thermoregulation_4,Room temp influence z6-z7 ; Heating request mode z1-z2,37,fe,2020,c27e,z6_room_temp_infl,s,UCH,,,,_c27f,s,IGN:2,,,Z7 Room temp influence,z7_room_temp_infl,s,UCH,,,,_c679,s,IGN:2,,,Z1 Heating request mode,z1_heat_request_mode,s,heat_request_mode,,,,_c67a,s,IGN:2,,,Z2 Heating request mode,z2_heat_request_mode,s,heat_request_mode,,,
-b,boiler,thermoregulation_5,Heating request mode z3-z6,37,fe,2020,c67b,z3_heat_request_mode,s,heat_request_mode,,,,_c67c,s,IGN:2,,,Z4 Heating request mode,z4_heat_request_mode,s,heat_request_mode,,,,_c67d,s,IGN:2,,,Z5 Heating request mode,z5_heat_request_mode,s,heat_request_mode,,,,_c67e,s,IGN:2,,,Z6 Heating request mode,z6_heat_request_mode,s,heat_request_mode,,,
+b,boiler,thermoregulation_4,Room temp influence z6-z7 ; Heating request mode z1-z2,37,fe,2020,c27e,_ignored,,IGN:1,,,,z6_room_temp_infl,s,UCH,,,,_c27f,s,IGN:2,,,Z7 Room temp influence,z7_room_temp_infl,s,UCH,,,,_c679,s,IGN:2,,,Z1 Heating request mode,z1_heat_request_mode,s,heat_request_mode,,,,_c67a,s,IGN:2,,,Z2 Heating request mode,z2_heat_request_mode,s,heat_request_mode,,,
+b,boiler,thermoregulation_5,Heating request mode z3-z6,37,fe,2020,c67b,_ignored,,IGN:1,,,,z3_heat_request_mode,s,heat_request_mode,,,,_c67c,s,IGN:2,,,Z4 Heating request mode,z4_heat_request_mode,s,heat_request_mode,,,,_c67d,s,IGN:2,,,Z5 Heating request mode,z5_heat_request_mode,s,heat_request_mode,,,,_c67e,s,IGN:2,,,Z6 Heating request mode,z6_heat_request_mode,s,heat_request_mode,,,
 #b,boiler,thermoregulation_6,Heating request mode z7 ; ?,37,fe,2020,c67f,z7_heat_request_mode,s,heat_request_mode,,,,_c979,s,IGN:2,,,Z1,,s,UCH,,,,_c97a,s,IGN:2,,,Z2,,s,UCH,,,,_c97b,s,IGN:2,,,Z3,,s,UCH,,,
 #b,boiler,thermoregulation_7,Z4,37,fe,2020,c97c,,s,UCH,,,,_c97d,s,IGN:2,,,Z5,,s,UCH,,,,_c97e,s,IGN:2,,,Z6,,s,UCH,,,,_c97f,s,IGN:2,,,Z7,,s,UCH,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-b,boiler,heat_temp_ranges_1,Temp range z1-z4,37,fe,2020,0081,z1_heat_temp_range,s,BCD,0=high;1=low,,,_0082,s,IGN:2,,,Z2 Temp range,z2_heat_temp_range,s,BCD,0=high;1=low,,,_0083,s,IGN:2,,,Z3 Temp range,z3_heat_temp_range,s,BCD,0=high;1=low,,,_0084,s,IGN:2,,,Z4 Temp range,z4_heat_temp_range,s,BCD,0=high;1=low,,
-b,boiler,heat_temp_ranges_2,Temp range z5-z7,37,fe,2020,0085,z5_heat_temp_range,s,BCD,0=high;1=low,,,_0086,s,IGN:2,,,Z6 Temp range,z6_heat_temp_range,s,BCD,0=high;1=low,,,_0087,s,IGN:2,,,Z7 Temp range,z7_heat_temp_range,s,BCD,0=high;1=low,,,,,,,,,,,,,,
+b,boiler,heat_temp_ranges_1,Temp range z1-z4,37,fe,2020,0081,_ignored,,IGN:1,,,,z1_heat_temp_range,s,BCD,0=high;1=low,,,_0082,s,IGN:2,,,Z2 Temp range,z2_heat_temp_range,s,BCD,0=high;1=low,,,_0083,s,IGN:2,,,Z3 Temp range,z3_heat_temp_range,s,BCD,0=high;1=low,,,_0084,s,IGN:2,,,Z4 Temp range,z4_heat_temp_range,s,BCD,0=high;1=low,,
+b,boiler,heat_temp_ranges_2,Temp range z5-z7,37,fe,2020,0085,_ignored,,IGN:1,,,,z5_heat_temp_range,s,BCD,0=high;1=low,,,_0086,s,IGN:2,,,Z6 Temp range,z6_heat_temp_range,s,BCD,0=high;1=low,,,_0087,s,IGN:2,,,Z7 Temp range,z7_heat_temp_range,s,BCD,0=high;1=low,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 b,boiler,dump_zones_1,Max water temp z1-z4,37,fe,2020,6071,z1_water_max_temp,s,SIN,10,°C,,_6072,s,IGN:2,,,Z2 Max water temp,z2_water_max_temp,s,SIN,10,°C,,_6073,s,IGN:2,,,Z3 Max water temp,z3_water_max_temp,s,SIN,10,°C,,_6074,s,IGN:2,,,Z4 Max water temp,z4_water_max_temp,s,SIN,10,°C,
-b,boiler,dump_zones_2,Max water temp z5-z7 ; Min water temp z1,37,fe,2020,6075,z5_water_max_temp,s,SIN,10,°C,,_6076,s,IGN:2,,,Z6 Max water temp,z6_water_max_temp,s,SIN,10,°C,,_6077,s,IGN:2,,,Z7 Max water temp,z7_water_max_temp,s,SIN,10,°C,,_6171,s,IGN:2,,,Z1 Min water temp,z1_water_min_temp,s,SIN,10,°C,
+b,boiler,dump_zones_2,Max water temp z5-z7 ; Min water temp z1,37,fe,2020,6075,_ignored,,IGN:1,,,,z5_water_max_temp,s,SIN,10,°C,,_6076,s,IGN:2,,,Z6 Max water temp,z6_water_max_temp,s,SIN,10,°C,,_6077,s,IGN:2,,,Z7 Max water temp,z7_water_max_temp,s,SIN,10,°C,,_6171,s,IGN:2,,,Z1 Min water temp,z1_water_min_temp,s,SIN,10,°C,
 b,boiler,dump_zones_3,Min water temp z2-z5,37,fe,2020,6172,z2_water_min_temp,s,SIN,10,°C,,_6173,s,IGN:2,,,Z3 Min water temp,z3_water_min_temp,s,SIN,10,°C,,_6174,s,IGN:2,,,Z4 Min water temp,z4_water_min_temp,s,SIN,10,°C,,_6175,s,IGN:2,,,Z5 Min water temp,z5_water_min_temp,s,SIN,10,°C,
-b,boiler,dump_zones_4,Min water temp z6-z7 ; Day temperature z1-z2,37,fe,2020,6176,z6_water_min_temp,s,SIN,10,°C,,_6177,s,IGN:2,,,Z7 Min water temp,z7_water_min_temp,s,SIN,10,°C,,_6271,s,IGN:2,,,Z1 Day temperature,z1_day_temp,s,SIN,10,°C,,_6272,s,IGN:2,,,Z2 Day temperature,z2_day_temp,s,SIN,10,°C,
-b,boiler,dump_zones_5,Day temperature z3-z6,37,fe,2020,6273,z3_day_temp,s,SIN,10,°C,,_6274,s,IGN:2,,,Z4 Day temperature,z4_day_temp,s,SIN,10,°C,,_6275,s,IGN:2,,,Z5 Day temperature,z5_day_temp,s,SIN,10,°C,,_6276,s,IGN:2,,,Z6 Day temperature,z6_day_temp,s,SIN,10,°C,
-b,boiler,dump_zones_6,Day temperature z7 ; Night temperature z1-z3,37,fe,2020,6277,z7_day_temp,s,SIN,10,°C,,_6371,s,IGN:2,,,Z1 Night temperature,z1_night_temp,s,SIN,10,°C,,_6372,s,IGN:2,,,Z2 Night temperature,z2_night_temp,s,SIN,10,°C,,_6373,s,IGN:2,,,Z3 Night temperature,z3_night_temp,s,SIN,10,°C,
-b,boiler,dump_zones_7,Night temperature z4-z7,37,fe,2020,6374,z4_night_temp,s,SIN,10,°C,,_6173,s,IGN:2,,,Z5 Night temperature,z5_night_temp,s,SIN,10,°C,,_6376,s,IGN:2,,,Z6 Night temperature,z6_night_temp,s,SIN,10,°C,,_6377,s,IGN:2,,,Z7 Night temperature,z7_night_temp,s,SIN,10,°C,
+b,boiler,dump_zones_4,Min water temp z6-z7 ; Day temperature z1-z2,37,fe,2020,6176,_ignored,,IGN:1,,,,z6_water_min_temp,s,SIN,10,°C,,_6177,s,IGN:2,,,Z7 Min water temp,z7_water_min_temp,s,SIN,10,°C,,_6271,s,IGN:2,,,Z1 Day temperature,z1_day_temp,s,SIN,10,°C,,_6272,s,IGN:2,,,Z2 Day temperature,z2_day_temp,s,SIN,10,°C,
+b,boiler,dump_zones_5,Day temperature z3-z6,37,fe,2020,6273,_ignored,,IGN:1,,,,z3_day_temp,s,SIN,10,°C,,_6274,s,IGN:2,,,Z4 Day temperature,z4_day_temp,s,SIN,10,°C,,_6275,s,IGN:2,,,Z5 Day temperature,z5_day_temp,s,SIN,10,°C,,_6276,s,IGN:2,,,Z6 Day temperature,z6_day_temp,s,SIN,10,°C,
+b,boiler,dump_zones_6,Day temperature z7 ; Night temperature z1-z3,37,fe,2020,6277,_ignored,,IGN:1,,,,z7_day_temp,s,SIN,10,°C,,_6371,s,IGN:2,,,Z1 Night temperature,z1_night_temp,s,SIN,10,°C,,_6372,s,IGN:2,,,Z2 Night temperature,z2_night_temp,s,SIN,10,°C,,_6373,s,IGN:2,,,Z3 Night temperature,z3_night_temp,s,SIN,10,°C,
+b,boiler,dump_zones_7,Night temperature z4-z7,37,fe,2020,6374,_ignored,,IGN:1,,,,z4_night_temp,s,SIN,10,°C,,_6173,s,IGN:2,,,Z5 Night temperature,z5_night_temp,s,SIN,10,°C,,_6376,s,IGN:2,,,Z6 Night temperature,z6_night_temp,s,SIN,10,°C,,_6377,s,IGN:2,,,Z7 Night temperature,z7_night_temp,s,SIN,10,°C,
 b,boiler,dump_zones_8,Thermoregulation offset z1-z4,37,fe,2020,6471,z1_thermoreg_offset,s,SIN,10,°C,,_6472,s,IGN:2,,,Z2 Thermoregulation offset,z2_thermoreg_offset,s,SIN,10,°C,,_6473,s,IGN:2,,,Z3 Thermoregulation offset,z3_thermoreg_offset,s,SIN,10,°C,,_6474,s,IGN:2,,,Z4 Thermoregulation offset,z4_thermoreg_offset,s,SIN,10,°C,
-b,boiler,dump_zones_9,Thermoregulation offset z5-z7 ; Fixed temp z1,37,fe,2020,6475,z5_thermoreg_offset,s,SIN,10,°C,,_6476,s,IGN:2,,,Z6 Thermoregulation offset,z6_thermoreg_offset,s,SIN,10,°C,,_6477,s,IGN:2,,,Z7 Thermoregulation offset,z7_thermoreg_offset,s,SIN,10,°C,,_6571,s,IGN:2,,,Z1 Fixed temp,z1_fixed_temp,s,SIN,10,°C,
+b,boiler,dump_zones_9,Thermoregulation offset z5-z7 ; Fixed temp z1,37,fe,2020,6475,_ignored,,IGN:1,,,,z5_thermoreg_offset,s,SIN,10,°C,,_6476,s,IGN:2,,,Z6 Thermoregulation offset,z6_thermoreg_offset,s,SIN,10,°C,,_6477,s,IGN:2,,,Z7 Thermoregulation offset,z7_thermoreg_offset,s,SIN,10,°C,,_6571,s,IGN:2,,,Z1 Fixed temp,z1_fixed_temp,s,SIN,10,°C,
 b,boiler,dump_zones_10,Fixed temp z2-z5,37,fe,2020,6572,z2_fixed_temp,s,SIN,10,°C,,_6573,s,IGN:2,,,Z3 Fixed temp,z3_fixed_temp,s,SIN,10,°C,,_6574,s,IGN:2,,,Z4 Fixed temp,z4_fixed_temp,s,SIN,10,°C,,_6575,s,IGN:2,,,Z5 Fixed temp,z5_fixed_temp,s,SIN,10,°C,
 #b,boiler,dump_zones_11,Fixed temp z6-z7,37,fe,2020,6576,z6_fixed_temp,s,SIN,10,°C,,_6577,s,IGN:2,,,Z7 Fixed temp,z7_fixed_temp,s,SIN,10,°C,,_6671,s,IGN:2,,,,,s,SIN,10,°C,,_6672,s,IGN:2,,,,,s,SIN,10,°C,
 #b,boiler,dump_zones_12,,37,fe,2020,6673,,s,SIN,10,°C,,_6674,s,IGN:2,,,,,s,SIN,10,°C,,_6675,s,IGN:2,,,,,s,SIN,10,°C,,_6676,s,IGN:2,,,,,s,SIN,10,°C,
@@ -270,8 +270,10 @@ w,easy_control_bus,z2_heat_request,Z2 Heating Request,f0,fe,2010,1a19,,s,BCD,0=o
 # Easy Control Bus Zone 3: master/slave : 01/06,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every minute : See cast_slave_addr message,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 2 minutes,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,easy_control_bus,z3_room_temp,Z3 Room temperature (direct read),,3c,2000,7318,,s,IGN:1,,,,,s,SIN,10,°C
 w,easy_control_bus,z3_room_temp,Z3 Room temperature,01,fe,2010,7318,,s,SIN,10,°C,Zone number,_03,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 30 seconds,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,easy_control_bus,z3_heat_request,Z3 Heating Request (direct read),,3c,2000,1b19,,s,IGN:1,,,,,s,BCD,0=off;1=on,,,,
 w,easy_control_bus,z3_heat_request,Z3 Heating Request,01,fe,2010,1b19,,s,BCD,0=off;1=on,,Zone number,_03,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 
 
@@ -334,16 +336,21 @@ r4,boiler,diverter_valve,Diverter Valve,,3c,2000,c012,ign,s,IGN:1,,,,,,BCD,0=dhw
 
 # --- Broadcasted regulation parameters ---
 # Energy-manager modulation delta T
+r,broadcast,em_delta_t,EM Delta T for Modulation (direct read),,3c,2000,7b2b,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,em_delta_t,EM Delta T for Modulation,,fe,200f,7b2b,,,SIN,10,°C
 # Zone setpoints currently applied
+r,broadcast,z1_setpoint_temp_bcast,Z1 Current Setpoint (direct read),,3c,2000,6996,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z1_setpoint_temp_bcast,Z1 Current Setpoint,,fe,200f,6996,,,SIN,10,°C
+r,broadcast,z2_setpoint_temp_bcast,Z2 Current Setpoint (direct read),,3c,2000,6a96,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z2_setpoint_temp_bcast,Z2 Current Setpoint,,fe,200f,6a96,,,SIN,10,°C
+r,broadcast,z3_setpoint_temp_bcast,Z3 Current Setpoint (direct read),,3c,2000,6b96,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z3_setpoint_temp_bcast,Z3 Current Setpoint,,fe,200f,6b96,,,SIN,10,°C
 # Zone day/night temperatures
 b,broadcast,z1_day_temp_bcast,Z1 Day Temp,,fe,200f,6171,,,SIN,10,°C
 b,broadcast,z2_day_temp_bcast,Z2 Day Temp,,fe,200f,6272,,,SIN,10,°C
 b,broadcast,z2_night_temp_bcast,Z2 Night Temp,,fe,200f,6372,,,SIN,10,°C
 b,broadcast,z3_day_temp_bcast,Z3 Day Temp,,fe,200f,6273,,,SIN,10,°C
+r,broadcast,z3_night_temp_bcast,Z3 Night Temp (direct read),,3c,2000,6373,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z3_night_temp_bcast,Z3 Night Temp,,fe,200f,6373,,,SIN,10,°C
 # Heating setpoint and thermoregulation offsets
 b,broadcast,z1_heat_setpoint_temp_set,Z1 Heat Set Temp,,fe,200e,6571,,,SIN,10,°C,,,m,IGN:4
@@ -357,5 +364,6 @@ b,broadcast,ext_temp_bcast,External Temp (regulation),,fe,200f,7647,,,SIN,10,°C
 b,broadcast,z3_room_temp_bcast,Z3 Room Temp,,fe,2020,7318,,,SIN,10,°C
 # DHW settings cast by the regulation
 b,broadcast,dhw_comfort_temp,DHW Comfort Temp,,fe,200e,6126,,,SIN,10,°C
+r,broadcast,dhw_economy_temp,DHW Economy Temp (direct read),,3c,2000,6226,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,dhw_economy_temp,DHW Economy Temp,,fe,200e,6226,,,SIN,10,°C
 b,broadcast,dhw_comfort_mode_bcast,DHW Comfort Mode,,fe,200e,c028,,,BCD,0=off;1=timed;2=always_on

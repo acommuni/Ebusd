@@ -1,114 +1,180 @@
-# Ebusd — Audit de registres eBUS (chaudière Vaillant/Mira)
+# Ebusd — eBUS Register Audit (Vaillant/Mira boiler)
 
-Outils de découverte des registres eBUS d'une chaudière via [ebusd](https://github.com/john30/ebusd),
-dump massif multi-formats vers SQLite/CSV, et visionneuse web locale d'analyse.
+Tools to discover the eBUS registers of a boiler through [ebusd](https://github.com/john30/ebusd),
+massive multi-format dumping to SQLite/CSV, and a local web viewer for analysis.
 
-## Vue d'ensemble
+## Overview
 
 ```
 ebusd (IP:port) ──► dump_registres.bat (Python) ──► data\dump_registres.sqlite + logs\dump_*.csv
                                               │
                                               ▼
-                    viewer.py (HTTP localhost) ──► navigateur : filtres, graphes, live
+                    viewer.py (HTTP localhost) ──► browser: filters, charts, live mode
 ```
 
-## Contenu
+## Contents
 
-| Fichier | Rôle |
+| File | Purpose |
 |---|---|
-| `ebusd.conf.yaml` | **Configuration centrale** : IP/port ebusd, port viewer, plages d'audit, chemins CSV (ignoré par git : contient l'IP locale) |
-| `ebusd.conf.example.yaml` | Modèle de configuration à copier en `ebusd.conf.yaml` (IP masquée, commitable) |
-| `dump_registres.bat` (`dump_registres.py`) | Dump en boucle de tous les registres connus, décodage multi-formats, écriture SQLite + CSV |
-| `viewer.bat` / `viewer.py` | Visionneuse : serveur HTTP local (Python 3 stdlib, aucune dépendance) |
-| `viewer/index.html` | Page unique de la visionneuse (filtres, vue registres, graphes Chart.js, mode live) |
-| `archive/powershell/viewer.ps1` | Ancien viewer PowerShell archivé (Python obligatoire désormais) |
-| `archive/powershell/sweep*.ps1`, `resweep.ps1`, `sweep_compteurs.ps1`, `sweep-ano.ps1` | Balayages historiques de découverte de registres vivants |
-| `correlate_unknowns.py` | Analyse de corrélation des registres inconnus |
-| `test_decode.bat` / `test_decode.py` | Suite de tests du décodage (vecteurs tirés des tests officiels ebusd `test_data.cpp`) |
-| `mira_master_20260307/` | Définitions CSV ebusd : `mira_c_green_custom.csv` (registres) + `_templates.csv` (templates onoff, boiler_status...) |
-| `tools/sqlite3.exe` | Binaire SQLite pour le dump (le viewer Python utilise le module stdlib) |
-| `data/` | Base SQLite (`dump_registres.sqlite`), listes de registres vivants (`sweep*.csv`), dumps CSV |
-| `logs/` | Dumps horodatés (`dump_registres_*.csv`, `dump_erreurs_*.csv`) et journal de la visionneuse (`viewer.log`) |
+| `ebusd.conf.yaml` | **Central configuration**: ebusd IP/port, viewer port, audit ranges, CSV paths, dump options (ignored by git: contains the local IP) |
+| `ebusd.conf.example.yaml` | Configuration template to copy as `ebusd.conf.yaml` (masked IP, safe to commit) |
+| `mira_master_20260307/` | ebusd CSV definitions: `mira_c_green_custom.csv` (registers) + `_templates.csv` (onoff, boiler_status... templates) |
+| `data/` | SQLite database (`dump_registres.sqlite`), live-register lists (`sweep*.csv`), CSV dumps |
+| `logs/` | Timestamped dumps (`dump_registres_*.csv`, `dump_erreurs_*.csv`) and viewer log (`viewer.log`) |
+| `tools/sqlite3.exe` | SQLite binary for the dump (the Python viewer uses the stdlib module) |
+| `archive/powershell/` | Archived legacy PowerShell scripts (`viewer.ps1`, `sweep*.ps1`...) |
+| `correlate_unknowns.py` | Correlation analysis of unknown registers |
+
+## Scripts
+
+Every script exists as a Windows `.bat` and a Linux `.sh` (same behavior, same
+arguments). The `.sh` files need `chmod +x *.sh` once (or run them with
+`sh <script>.sh`). All of them require Python 3.
+
+### Dump scripts (all wrap `dump_registres.py`)
+
+| Script | Registers dumped |
+|---|---|
+| `dump_registres` | **Full dump**: sweep lists (`data/sweep*.csv`) + config CSV registers + the whole audit ranges |
+| `dump_alive` | Full dump **minus unimplemented registers** (`--exclude-dead`): skips registers that never answered a real value and received at least `dump.dead_count` "0100" (empty) answers. Registers never measured are kept |
+| `dump_csv` | Only the registers defined in the config CSV (`--csv-only`) |
+| `dump_list` | Only the explicit list from `ebusd.conf.yaml` (`dump: registers:`, `--list`) |
+| `dump_errors` | Only the registers that went in error (`dump_erreurs_*.csv`, `--errors-only`) |
+| `dump_live` | Intersection of the audit ranges with registers that already answered in the database (`--live-only`, no dead address) |
+
+Common usage pattern (all dump scripts):
+
+```
+dump_registres.bat                  # default period: 90 min
+dump_registres.bat 240              # custom duration in minutes
+dump_registres.bat 240 --exclude-errors
+dump_errors.bat [minutes] [hours]   # error window: 24 h by default
+dump_alive.sh 240                   # Linux equivalent
+```
+
+While running, the console shows the dump speed (`reg/s`), a time estimate at
+the start of each cycle and range section (initial speed `dump.speed`, then the
+measured average), and a **time summary per stage** at the end (list build,
+SQLite setup, connection, eBUS wait, CSV/SQLite flush, per-range breakdown).
+
+### Other scripts
+
+| Script | Purpose |
+|---|---|
+| `viewer.bat` / `viewer.sh` | Starts `viewer.py`: local HTTP viewer (Python 3 stdlib, no dependency), opens `http://localhost:8787/` |
+| `test_decode.bat` / `test_decode.sh` | Decoding test suite (69 vectors taken from the official ebusd tests `test_data.cpp`, 0 failure expected) |
+
+## Command-line parameters (`dump_registres.py`)
+
+The `.bat`/`.sh` wrappers pass their extra arguments through (first argument =
+duration). Full list:
+
+| Parameter | Effect |
+|---|---|
+| `--minutes N` | Total dump duration in minutes (default 90) |
+| `--exclude-errors` | Skip registers in error for the next cycles (from previous `dump_erreurs_*.csv`) |
+| `--exclude-dead` | Skip unimplemented registers: never answered a real value AND at least `dump.dead_count` "0100" answers. Needs a previous dump in the database |
+| `--csv-only` | Read only the registers defined in the config CSV |
+| `--list` | Read only the registers from the `dump: registers:` section of `ebusd.conf.yaml` |
+| `--errors-only` | Read only the registers that went in error in `dump_erreurs_*.csv` |
+| `--errors-window H` | Window in hours of `dump_erreurs` files considered by `--errors-only` (default 24) |
+| `--live-only` | Intersection of the audit ranges with registers that already answered (DISTINCT register in the database: no dead address) |
+
+Examples:
+
+```
+python dump_registres.py --minutes 240 --exclude-errors
+python dump_registres.py --csv-only --minutes 30
+python dump_registres.py --errors-only --errors-window 48
+python dump_registres.py --exclude-dead --exclude-errors
+```
 
 ## Configuration (`ebusd.conf.yaml`)
 
 ```yaml
-ebusd:            # passerelle ebusd (adresse de Home Assistant / hôte ebusd)
-  ip: 192.168.x.x   # votre IP locale (reelle valeur dans ebusd.conf.yaml, ignore par git)
+ebusd:            # ebusd gateway (Home Assistant address / ebusd host)
+  ip: 192.168.x.x # your local IP (real value lives in ebusd.conf.yaml, ignored by git)
   port: 8888
 viewer:
-  port: 8787      # premier port libre pris entre 8787 et 8791
-csv:              # définitions de registres et de templates
+  port: 8787      # first free port between 8787 and 8791 is used
+csv:              # register and template definitions
   file: mira_master_20260307\mira_c_green_custom.csv
   templates: mira_master_20260307\_templates.csv
-audit:            # plages hexadécimales balayées intégralement par le dump
+audit:            # hex ranges swept entirely by the dump
   ranges: 0000-0fff, 4000-4fff, 5000-5fff, 6000-6fff, 7000-7fff
+dump:
+  registers: 6847, 7647, 0120   # explicit list read by dump_list (--list)
+  speed: 4.2                    # initial reg/s used for the time estimates
+  dead_count: 10                # never a value + N x "0100" => unimplemented
 ```
 
-## Utilisation
+## Usage
 
-### 1. Dumper les registres
-```
-dump_registres.bat                 # 90 minutes par défaut (Python)
-dump_registres.bat 240             # durée personnalisée
-dump_registres.bat 240 --exclude-errors
-dump_csv.bat                       # uniquement les registres du CSV de config (--csv-only)
-dump_list.bat                      # liste explicite de ebusd.conf.yaml (section dump: registers:)
-dump_errors.bat [min] [heures]      # uniquement les registres en erreur (--errors-only, fenetre 24 h par defaut)
-dump_live.bat                       # intersection plages d'audit x registres reels (--live-only)
-```
-Chaque cycle (~12-15 min pour ~5000 registres, quelques secondes en `--csv-only` sur ~80 registres) écrit dans SQLite (batchs de 100)
-et dans `logs\dump_registres_AAAA-MM-JJ-HHMMSS.csv` (+ `dump_erreurs_*.csv` pour les échecs).
+### 1. Dump the registers
 
-### 2. Lancer la visionneuse
-```
-viewer.bat    # nécessite Python 3 (https://www.python.org/, cocher "Add to PATH")
-```
-Puis ouvrir `http://localhost:8787/` (ouvrage automatiquement). Ctrl+C pour arrêter.
+See the **Scripts** section above. Each cycle (~12-15 min for ~5000 registers,
+a few seconds in `--csv-only` over ~80 registers) writes to SQLite (batches of
+100) and to `logs\dump_registres_YYYY-MM-DD-HHMMSS.csv`
+(+ `dump_erreurs_*.csv` for failures).
 
-Optionnel, vérifier le décodage :
+### 2. Start the viewer
+
 ```
-test_decode.bat    # 54 tests issus de test_data.cpp (ebusd officiel), 0 echec attendu
+viewer.bat    # requires Python 3 (https://www.python.org/, check "Add to PATH")
 ```
 
-### 3. Explorer
-- **Mesures** : tableau paginé (1000/page), filtres : registres (`6847`, `4b*`, `6847,42d9`),
-  csv_id, plage de dates (fin vide = toujours les dernières), valeur ± tolérance,
-  colonne vide/non vide, format d'affichage.
-- **Registres** : une ligne par registre : nombre de mesures, bouge/invariant,
-  dernière valeur brute **et** décodée (formats du CSV + libellés de templates), unité, format, date.
-- **Détail** (clic) : toutes les définitions CSV du registre avec décodage multi-champs
-  des télégrammes complexes (ex. `6475`), valeurs par champ, unités, puis les 20 dernières mesures.
-- **Graphe** : double-clic sur des lignes pour les sélectionner, puis "Tracer la sélection".
-- **Live** : lecture temps réel d'un registre via ebusd (`/poll`), polling 0,5 s à 60 s.
-- Auto-rafraîchissement toutes les 30 s pendant que le dump tourne.
+Then open `http://localhost:8787/` (opened automatically). Ctrl+C to stop.
 
-## Base de données (`data/dump_registres.sqlite`)
+Optional, verify the decoding:
 
-Table `mesures` — une ligne par lecture de registre :
-`register, timestamp, reply (hexa), csv_id, enum, nn, ign, uch, uch_signed, bcd,
-uin_le, uin_le_div10, sin_le, sin_le_div10, uin_be, uin_be_div10, uin3_le, uin3_le_div10, erreur`
+```
+test_decode.bat    # 69 tests taken from test_data.cpp (official ebusd), 0 failure expected
+```
 
-Toutes les colonnes décodées sont conservées : le bon format est tranché à l'affichage
-(une définition CSV n'est parfois connue qu'après coup).
+### 3. Explore
 
-## Architecture de la visionneuse
+- **Measurements**: paginated table (1000/page), filters: registers (`6847`, `4b*`, `6847,42d9`),
+  csv_id, date range (empty end = always the latest), value ± tolerance,
+  empty/non-empty column, display format. The ▾ button opens a multi-value
+  picker with an Excel-like search box.
+- **Registers**: one row per register: measurement count, status
+  (moving / invariant / recovered / **dead** / **possibly_dead** / **no value**),
+  last raw **and** decoded value (CSV formats + template labels), unit, format,
+  date. `dead` = never answered a real value and got at least `dead_count`
+  empty ("0100") answers: likely unimplemented register.
+- **Detail** (click): all CSV definitions of the register with multi-field decoding
+  of complex telegrams (e.g. `6475`), per-field values, units, then the last 20 measurements.
+- **Chart**: double-click rows to select them, then "Plot selection".
+- **Live**: real-time read of a register through ebusd (`/poll`), polling from 0.5 s to 60 s.
+- Auto-refresh every 30 s while the dump is running.
 
-`viewer.py` sert une page statique et une API JSON :
-- `GET /data?view=stats|mesures|registres|detail|serie&...` — requêtes SQLite **paramétrées**
-  (jamais de SQL concaténé avec des données utilisateur), pagination `LIMIT/OFFSET`,
-  filtres validés par regex (dates `YYYY-MM-DDTHH:MM`, motifs hexa, nombres culture-invariants) ;
-- `GET /poll?reg=XXXX` — lecture live via TCP ebusd (`hex 3c200002XXXX`) ;
-- assets Chart.js servis localement (`viewer_assets/`), aucun CDN ni réseau externe ;
-- base ouverte en mode **WAL** (lectures du viewer concurrentes des écritures du dump),
-  index `mesures(register, timestamp)` et `mesures(timestamp)` créés au démarrage ;
-- journalisation console + `logs/viewer.log` : chaque trace de graphe et lecture live.
+## Database (`data/dump_registres.sqlite`)
 
-Serveur accessible **depuis localhost uniquement** : il ne doit jamais être exposé.
+Table `mesures` — one row per register read:
+`register, timestamp, reply (hex), csv_id, enum, nn, ign, uch, uch_signed, bcd,
+uin_le, uin_le_div10, sin_le, sin_le_div10, uin_be, uin_be_div10, uin3_le,
+uin3_le_div10, erreur`
 
-## Prérequis
+All decoded columns are kept: the correct format is decided at display time
+(a CSV definition is sometimes only known after the fact).
 
-- **ebusd** joignable sur le réseau (configuration dans `ebusd.conf.yaml`) ;
-- **Python 3** pour la visionneuse (stdlib uniquement) ; PowerShell 5.1+ pour le dump ;
-- Aucune autre dépendance. `viewer_assets/` est téléchargé à la première exécution
-  (Chart.js) ; `tools/sqlite3.exe` est fourni pour le dump.
+## Viewer architecture
+
+`viewer.py` serves a static page and a JSON API:
+- `GET /data?view=stats|mesures|registres|detail|serie&...` — **parameterized** SQLite queries
+  (never SQL concatenated with user data), `LIMIT/OFFSET` pagination,
+  filters validated by regex (dates `YYYY-MM-DDTHH:MM`, hex patterns, culture-invariant numbers);
+- `GET /poll?reg=XXXX` — live read through the ebusd TCP (`hex 3c200002XXXX`);
+- Chart.js assets served locally (`viewer_assets/`), no CDN or external network;
+- database opened in **WAL** mode (viewer reads concurrent with dump writes),
+  indexes `mesures(register, timestamp)` and `mesures(timestamp)` created at startup;
+- logging to console + `logs/viewer.log`: every chart trace and live read.
+
+Server reachable **from localhost only**: it must never be exposed.
+
+## Prerequisites
+
+- **ebusd** reachable on the network (configuration in `ebusd.conf.yaml`);
+- **Python 3** for the viewer and the dumps (stdlib only);
+- No other dependency. `viewer_assets/` is downloaded on first run
+  (Chart.js); `tools/sqlite3.exe` is provided for the dump.

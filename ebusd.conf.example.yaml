@@ -1,29 +1,29 @@
-# Modele de configuration : copier ce fichier en ebusd.conf.yaml puis adapter les valeurs.
-# ebusd.conf.yaml est ignore par git (.gitignore) car il contient l'IP locale reelle.
-# Charge par dump_registres.py et viewer.py (mini-parseur stdlib : cles "cle: valeur").
-
-ebusd:
-  # Adresse IP de la machine hebergeant ebusd (remplacer par la votre, ex. 192.168.x.x)
-  ip: 192.168.x.x
-  port: 8888
-
-viewer:
-  # Port HTTP local de la visionneuse (le premier libre est pris si occupe)
-  port: 8787
-
-csv:
-  # CSV de definition des registres (colonne 7 = registre, colonne 3 = type ebusd)
-  # Utilise par dump_registres.py (liste + noms + enums) et viewer.py (formats)
-  file: mira_master_20260307\mira_c_green_custom.csv
-  # Fichier de templates (onoff, boiler_status, ...) : nom, type, valeurs "0=off;1=on"
-  templates: mira_master_20260307\_templates.csv
-
-audit:
-  # Plages balayees integralement par le dump (hex, inclusives)
-  # Exemples : 0000-00ff (une plage), 42d0-42df (petite zone), c000-c0ff
-  ranges: 0000-0fff, 4000-4fff, 5000-5fff, 6000-7fff
-
-dump:
-  # Liste explicite de registres dumptes par dump_list.bat (--list)
-  # Exemples : 6847 (flame_power_kw), 7647 (ext_temp), 0120 (heating_status)
-  registers: 6847, 7647, 0120
+# Configuration template: copy this file as ebusd.conf.yaml then adapt the values.
+# ebusd.conf.yaml is ignored by git (.gitignore) because it holds the real local IP.
+# Loaded by dump_registres.py and viewer.py (stdlib mini-parser: "key: value" entries).
+
+ebusd:
+  # IP address of the machine hosting ebusd (replace with yours, e.g. 192.168.x.x)
+  ip: 192.168.x.x
+  port: 8888
+
+viewer:
+  # Local HTTP port of the viewer (the first free one is used if busy)
+  port: 8787
+
+csv:
+  # Register definition CSV (column 7 = register, column 3 = ebusd type)
+  # Used by dump_registres.py (list + names + enums) and viewer.py (formats)
+  file: mira_master_20260307\mira_c_green_custom.csv
+  # Templates file (onoff, boiler_status, ...): name, type, values "0=off;1=on"
+  templates: mira_master_20260307\_templates.csv
+
+audit:
+  # Ranges swept entirely by the dump (hex, inclusive)
+  # Examples: 0000-00ff (one range), 42d0-42df (small zone), c000-c0ff
+  ranges: 0000-0fff, 4000-4fff, 5000-5fff, 6000-7fff
+
+dump:
+  # Explicit list of registers dumped by dump_list.bat (--list)
+  # Examples: 6847 (flame_power_kw), 7647 (ext_temp), 0120 (heating_status)
+  registers: 6847, 7647, 0120

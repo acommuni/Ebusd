@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Visionneuse de la base dump_registres.sqlite (localhost uniquement).
+"""Viewer for the dump_registres.sqlite database (localhost only).
 
-Architecture BACKEND : ce serveur interroge SQLite (module stdlib) et sert du JSON (/data).
-Plus de transfert de base ni de sql.js/WASM dans le navigateur.
-Usage : python viewer.py   (ou viewer.bat)
-Ctrl+C pour arreter le serveur.
+BACKEND architecture: this server queries SQLite (stdlib module) and serves JSON (/data).
+No more database transfer nor sql.js/WASM in the browser.
+Usage: python viewer.py   (or viewer.bat)
+Ctrl+C to stop the server.
 """
 import json
 import os
@@ -31,7 +31,7 @@ _log_lock = threading.Lock()
 
 
 def log(msg):
-    """Journalise dans la console ET dans logs\\viewer.log."""
+    """Logs to the console AND to logs\viewer.log."""
     line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}"
     print(line)
     try:
@@ -42,10 +42,12 @@ def log(msg):
         pass
 
 
-# ---- Configuration (ebusd.conf.yaml, mini-parseur sans dependance) ----
-EBUSD_IP, EBSD_PORT, VIEWER_PORT = "127.0.0.1", 8888, 8787   # repli sans conf ; IP reelle dans ebusd.conf.yaml
+# ---- Configuration (ebusd.conf.yaml, minimal parser, no dependency) ----
+EBUSD_IP, EBSD_PORT, VIEWER_PORT = "127.0.0.1", 8888, 8787   # fallback without conf; real IP in ebusd.conf.yaml
+DEAD_N = 10          # never a value + N x 0100 => dead/unimplemented (conf: dump.dead_count)
 CFG_CSV, CFG_TPLF = None, None
 conf = os.path.join(BASE, "ebusd.conf.yaml")
+CONF_SRC = "ebusd.conf.yaml" if os.path.exists(conf) else "fallback values"
 if os.path.exists(conf):
     sec = ""
     rx_sec = re.compile(r"^([A-Za-z_]+):\s*$")
@@ -61,7 +63,7 @@ if os.path.exists(conf):
                 k, v = m.group(1), m.group(2)
                 if sec == "ebusd":
                     if k == "ip":
-                        EBSD_IP = v
+                        EBUSD_IP = v
                     elif k == "port":
                         EBSD_PORT = int(v)
                 elif sec == "viewer" and k == "port":
@@ -70,20 +72,25 @@ if os.path.exists(conf):
                     CFG_CSV = os.path.join(BASE, v)
                 elif sec == "csv" and k == "templates":
                     CFG_TPLF = os.path.join(BASE, v)
+                elif sec == "dump" and k == "dead_count":
+                    try:
+                        DEAD_N = max(1, int(v))
+                    except ValueError:
+                        pass
 if not CFG_CSV:
     CFG_CSV = os.path.join(BASE, "mira_master_20260307", "mira_c_green_custom.csv")
 if not CFG_TPLF:
     CFG_TPLF = os.path.join(BASE, "mira_master_20260307", "_templates.csv")
 
-# ---- Carte des formats depuis le CSV de config ----
-# Colonne 7 = registre ; champs = (nom, part, type, divider, unit) a partir de la colonne 8.
-# CFG_FMT[registre]  : champ affichable principal {"col", "div", "unit", "enum"}
-# CFG_FIELDS[registre] : TOUS les champs du CSV [{name, part, typ, div, unit, col, enum}...]
+# ---- Format map from the config CSV ----
+# Column 7 = register; fields = (name, part, type, divider, unit) starting at column 8.
+# CFG_FMT[register]: main displayable field {"col", "div", "unit", "enum"}
+# CFG_FIELDS[register]: ALL CSV fields [{name, part, typ, div, unit, col, enum}...]
 CFG_FMT = {}
 CFG_FIELDS = {}
-CFG_NAME = {}     # registre -> circuit.name (csv_id, comme le dump)
-CFG_TPL = {}      # template -> (colonne base, {valeur: libelle})
-# Unites ebusd -> symbole affichable (normalisees des le parsing, partout reprises)
+CFG_NAME = {}     # register -> circuit.name (csv_id, like the dump)
+CFG_TPL = {}      # template -> (base column, {value: label})
+# ebusd units -> displayable symbol (normalized at parsing, reused everywhere)
 UNIT_MAP = {"pct": "%", "percent": "%", "degree": "°C", "seconds": "s", "minutes": "min",
             "hours": "h", "kwh": "kWh", "wh": "Wh", "kw": "kW", "w": "W", "bar": "bar",
             "lmin": "l/min", "m3h": "m³/h", "celsius": "°C", "fahrenheit": "°F",
@@ -91,13 +98,13 @@ UNIT_MAP = {"pct": "%", "percent": "%", "degree": "°C", "seconds": "s", "minute
 
 
 def unit_disp(u):
-    """Normalise une unite ebusd en symbole lisible (pct -> %)."""
+    """Normalizes an ebusd unit into a readable symbol (pct -> %)."""
     u = (u or "").strip()
     return UNIT_MAP.get(u.lower(), u)
 
 
 def load_templates():
-    """Fichier _templates.csv : nom, type, valeurs "0=off;1=on"."""
+    """_templates.csv file: name, type, values "0=off;1=on"."""
     try:
         with open(CFG_TPLF, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -119,17 +126,17 @@ def load_templates():
                         except ValueError:
                             m[k] = v.strip()
                 if m:
-                    CFG_TPL[name] = (col, m)
+                    CFG_TPL[name] = (col, m, typ)   # (base column, {value: label}, base type)
         if CFG_TPL:
-            log(f"Templates charges : {len(CFG_TPL)} ({', '.join(sorted(CFG_TPL)[:8])}...)")
+            log(f"Templates loaded: {len(CFG_TPL)} ({', '.join(sorted(CFG_TPL)[:8])}...)")
     except OSError as e:
-        log(f"ATTENTION : fichier templates illisible ({CFG_TPLF}) : {e}")
+        log(f"WARNING: templates file unreadable ({CFG_TPLF}): {e}")
 
 
 def load_cfg_formats():
     rx_id = re.compile(r"^[0-9a-f]{4}$")
     rx_typ = re.compile(r"^([A-Z][A-Z0-9]*)(:\d+)?$")
-    rx_inline_enum = re.compile(r"^(\d+=[^;=]+)(;\d+=[^;=]+)*;?$")   # 0=off;1=on (valeurs inline)
+    rx_inline_enum = re.compile(r"^(\d+=[^;=]+)(;\d+=[^;=]+)*;?$")   # 0=off;1=on (inline values)
     type_map = {"UCH": "uch", "BCD": "bcd", "IGN": "uch"}
     try:
         with open(CFG_CSV, encoding="utf-8", errors="replace") as f:
@@ -144,7 +151,7 @@ def load_cfg_formats():
                     CFG_NAME[reg] = (c[1] or "") + "." + (c[2] or "")
                 if reg in CFG_FIELDS:
                     continue
-                # champs : blocs de 6 colonnes (nom, part, type, divider, unit, comment) a partir de la colonne 8
+                # fields: blocks of 6 columns (name, part, type, divider, unit, comment) starting at column 8
                 fields, fallback = [], None
                 for k in range(8, len(c) - 4, 6):
                     name, part = (c[k] or "").strip(), (c[k + 1] or "").strip()
@@ -154,7 +161,7 @@ def load_cfg_formats():
                     fld = {"name": name, "part": part, "typ": typ, "div": 1.0,
                            "unit": unit_disp(unit),
                            "col": None, "enum": None}
-                    # colonne valeurs : soit un diviseur ("10", "100"), soit des valeurs inline "0=off;1=on"
+                    # values column: either a divider ("10", "100") or inline values "0=off;1=on"
                     if div and rx_inline_enum.match(div):
                         em = {}
                         for p2 in div.strip(";").split(";"):
@@ -181,17 +188,17 @@ def load_cfg_formats():
                             fld["col"] = "sin_le"
                         elif base in ("UCH", "BCD", "SCH", "D1B", "D1C", "PIN"):
                             fld["col"] = type_map.get(base, "uch" if base != "BCD" and base != "PIN" else "bcd")
-                        # IGN = donnees ignorees : aucune valeur, jamais un affichage
+                        # IGN = ignored data: no value, never displayed
                     else:
-                        # templates (onoff, boiler_status...) eventuellement separes par ;
+                        # templates (onoff, boiler_status...) possibly separated by ;
                         for p2 in [t for t in typ.split(";") if t.strip()]:
                             if p2 in CFG_TPL:
-                                col, tplmap = CFG_TPL[p2]
+                                col, tplmap, _tt = CFG_TPL[p2]
                                 fld["col"], fld["enum"] = col, tplmap
                                 break
                     fields.append(fld)
                     fld["idx"] = len(fields) - 1
-                    # champ affichable principal : premier champ valeur, sinon template, sinon IGN
+                    # main displayable field: first value field, else template, else IGN
                     if reg not in CFG_FMT:
                         if fld["col"] and fld["enum"]:
                             CFG_FMT[reg] = fld
@@ -201,18 +208,18 @@ def load_cfg_formats():
                 if reg not in CFG_FMT and fallback:
                     CFG_FMT[reg] = fallback
     except OSError as e:
-        log(f"ATTENTION : CSV de config illisible ({CFG_CSV}) : {e}")
+        log(f"WARNING: config CSV unreadable ({CFG_CSV}): {e}")
         return
     if CFG_FMT:
-        log(f"CSV de config : {CFG_CSV}")
+        log(f"Config CSV: {CFG_CSV}")
         n_enum = sum(1 for v in CFG_FMT.values() if v["enum"])
-        log(f"Formats charges : {len(CFG_FMT)} registres, dont {n_enum} avec libelles de template")
+        log(f"Formats loaded: {len(CFG_FMT)} registers, {n_enum} with template labels")
 
 
 def fmt_display(cfg, raw):
-    """Valeur d'affichage a partir de la definition du champ et de la valeur brute.
-    div 10 -> valeur /10 ; autre diviseur -> valeur brute ; enum -> libelle si present,
-    sinon valeur brute. L'unite est rendue separement (colonne dediee)."""
+    """Display value from the field definition and the raw value.
+    div 10 -> value /10; other divider -> raw value; enum -> label if present,
+    else raw value. The unit is rendered separately (dedicated column)."""
     if raw in (None, ""):
         return ""
     if cfg and cfg.get("enum"):
@@ -229,15 +236,15 @@ def fmt_display(cfg, raw):
             if d == 10:
                 f = f / 10.0
             elif d < 0:
-                f = f * (-d)   # semantique ebusd : diviseur negatif = multiplicateur
-            # autre diviseur > 1 : valeur brute conservee (convention projet, ex fan_speed UIN/100 -> 992)
+                f = f * (-d)   # ebusd semantics: negative divider = multiplier
+            # other divider > 1: raw value kept (project convention, e.g. fan_speed UIN/100 -> 992)
         return f"{f:.2f}".rstrip("0").rstrip(".") if f % 1 else str(int(f))
     except (ValueError, TypeError):
         return str(raw)
 
 
 def fmt_label(cfg):
-    """Etiquette du format : colonne + diviseur."""
+    """Format label: column + divider."""
     if not cfg or not cfg.get("col"):
         return ""
     s = cfg["col"]
@@ -247,16 +254,16 @@ def fmt_label(cfg):
 
 
 def enum_str(enum):
-    """Liste de valeurs d'un enum : {0:'off',1:'on'} -> '0=off;1=on'."""
+    """Enum value list: {0:'off',1:'on'} -> '0=off;1=on'."""
     if not enum:
         return ""
     return ";".join(f"{k}={v}" for k, v in enum.items())
 
 
 def val_from_reply(reg, reply):
-    """Valeur positionnelle du champ principal, decodee depuis le telegramme.
-    Indispensable quand le champ suit des octets IGN : la colonne brute (uch...)
-    de la base contient le premier octet du payload, pas forcement le champ."""
+    """Positional value of the main field, decoded from the telegram.
+    Needed when the field follows IGN bytes: the raw column (uch...)
+    in the database holds the first payload byte, not necessarily the field."""
     fields = CFG_FIELDS.get(reg, [])
     cfg = CFG_FMT.get(reg)
     if not cfg or not reply:
@@ -271,8 +278,8 @@ def val_from_reply(reg, reply):
 
 
 def decode_dump(reply):
-    """Decodage multi-formats identique au dump (dump_registres.ps1 Decode).
-    Retourne un dict avec les colonnes nn..uin3_le_div10 (chaines vides si invalide)."""
+    """Multi-format decoding identical to the dump (dump_registres.ps1 Decode).
+    Returns a dict with columns nn..uin3_le_div10 (empty strings if invalid)."""
     cols = ["nn", "ign", "uch", "uch_signed", "bcd", "uin_le", "uin_le_div10",
             "sin_le", "sin_le_div10", "uin_be", "uin_be_div10", "uin3_le", "uin3_le_div10"]
     out = {c: "" for c in cols}
@@ -289,7 +296,7 @@ def decode_dump(reply):
     out["ign"] = str(b[1])
     if nn < 2:
         return out
-    data = b[1:1 + nn]                    # payload IGN inclus (convention du dump)
+    data = b[1:1 + nn]                    # IGN byte included (dump convention)
     out["uch"] = str(data[0])
     out["uch_signed"] = str(data[0] - 256 if data[0] > 127 else data[0])
     if all((x >> 4) <= 9 and (x & 15) <= 9 for x in data):
@@ -309,19 +316,27 @@ def decode_dump(reply):
 
 
 def insert_measure(reg, reply):
-    """Insere une lecture ponctuelle dans l'historique, comme le dump (meme decodage).
-    Retourne True si inseree."""
+    """Inserts an ad-hoc read into the history, like the dump (same decoding).
+    Returns True if inserted."""
     d = decode_dump(reply)
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     cfg = CFG_FMT.get(reg)
     enum = ""
     if cfg and cfg.get("enum"):
-        raw = d.get(cfg["col"])
-        if raw not in ("", None):
+        # positional value of the main field first (handles IGN bytes and templates)
+        v = num_from_reply(reg, reply)
+        if v is not None:
             try:
-                enum = cfg["enum"].get(int(raw)) or ""
-            except ValueError:
+                enum = cfg["enum"].get(int(v)) or ""
+            except (ValueError, TypeError):
                 pass
+        if not enum:
+            raw = d.get(cfg["col"])
+            if raw not in ("", None):
+                try:
+                    enum = cfg["enum"].get(int(raw)) or ""
+                except ValueError:
+                    pass
     csv_id = CFG_NAME.get(reg, "")
     con = sqlite3.connect(DB, timeout=10)
     try:
@@ -335,15 +350,15 @@ def insert_measure(reg, reply):
         con.commit()
         return True
     except sqlite3.Error as e:
-        log(f"ATTENTION : insertion impossible ({e})")
+        log(f"WARNING: insert failed ({e})")
         return False
     finally:
         con.close()
 
 
 def num_from_reply(reg, reply):
-    """Valeur NUMERIQUE du champ principal (avant libelle d'enum), decodage positionnel.
-    Sert aux graphes : c300 (IGN:1+UCH) n'a sa valeur dans aucune colonne brute."""
+    """NUMERIC value of the main field (before the enum label), positional decoding.
+    Used by charts: c300 (IGN:1+UCH) has its value in no raw column."""
     fields = CFG_FIELDS.get(reg, [])
     cfg = CFG_FMT.get(reg)
     if not cfg or not reply:
@@ -365,9 +380,9 @@ def num_from_reply(reg, reply):
 
 
 def decode_telegram(reply, fields):
-    """Decode un telegram hexa champ par champ (blocs complexes multi-valeurs).
-    Types ebusd (doc officielle) : IGN = donnees ignorees (n octets, pas des bits) ;
-    BCD:n = n octets BCD ; UIN/SIN = 2 octets ; U3N/S3N = 3 octets ; ULG/SLG = 4 octets ;
+    """Decodes a hex telegram field by field (complex multi-value blocks).
+    ebusd types (official doc): IGN = ignored data (n bytes, not bits);
+    BCD:n = n BCD bytes; UIN/SIN = 2 bytes; U3N/S3N = 3 bytes; ULG/SLG = 4 bytes;
     BI0-BI7 = bits."""
     out = []
     hx = "".join((reply or "").split())
@@ -379,13 +394,18 @@ def decode_telegram(reply, fields):
     pos, bit = 0, 0
     for f in fields:
         typ = (f.get("typ") or "").strip()
-        m = re.match(r"^([A-Z][A-Z0-9]*)(?::(\d+))?$", typ)   # accepte D1B/BI6:2 (test_data.cpp)
+        # template types (boiler_status, onoff, ...): decode with the template's base type
+        tpl = (globals().get("CFG_TPL") or {}).get(typ)
+        if tpl:
+            f = {**f, "typ": tpl[2]}
+            typ = f["typ"]
+        m = re.match(r"^([A-Z][A-Z0-9]*)(?::(\d+))?$", typ)   # accepts D1B/BI6:2 (test_data.cpp)
         if not m:
             out.append({**f, "value": None})
             continue
         base, n = m.group(1), m.group(2)
         if base == "IGN":
-            # donnees ignorees : n octets a sauter (1 par defaut), pas de valeur
+            # ignored data: n bytes to skip (1 by default), no value
             ln = int(n) if n else 1
             if pos + ln > len(data):
                 out.append({**f, "value": None})
@@ -395,7 +415,7 @@ def decode_telegram(reply, fields):
             bit = 0
             continue
         if re.match(r"^BI[0-7]$", base):
-            # bit position = dernier chiffre du type ; suffixe = nombre de bits (1 par defaut)
+            # bit position = last digit of the type; suffix = number of bits (1 by default)
             bitpos, nbits = int(base[2]), int(n) if n else 1
             if pos >= len(data):
                 out.append({**f, "value": None})
@@ -407,21 +427,21 @@ def decode_telegram(reply, fields):
                 pos += 1
                 bit = 0
             else:
-                bit = 1               # octet partage : le prochain champ octet saute
+                bit = 1               # shared byte: the next byte field skips it
             continue
-        if bit:            # alignement octet apres des champs de bits
+        if bit:            # byte alignment after bit fields
             pos += 1
             bit = 0
         if base in ("UCH", "SCH", "D1B", "D1C"):
             ln = 1
         elif base in ("BCD", "HCD"):
-            ln = int(n) if n else 1        # BCD:2 = 2 octets (0-9999)
+            ln = int(n) if n else 1        # BCD:2 = 2 bytes (0-9999)
         elif base == "PIN":
-            ln = int(n) if n else 2        # PIN : 2 octets par defaut (test_data.cpp ebusd)
+            ln = int(n) if n else 2        # PIN: 2 bytes by default (ebusd test_data.cpp)
         elif base in ("UIN", "SIN", "FLT", "D2B", "D2C"):
             ln = 2
         elif base in ("U3N", "S3N"):
-            ln = 3                      # entiers 3 octets petit-boutiste (datatype.h ebusd)
+            ln = 3                      # 3-byte little-endian integers (ebusd datatype.h)
         elif base in ("ULG", "SLG"):
             ln = 4
         else:
@@ -436,13 +456,13 @@ def decode_telegram(reply, fields):
         elif base in ("SCH", "D1B"):
             val = chunk[0] - 256 if chunk[0] > 127 else chunk[0]
         elif base == "PIN":
-            # PIN : BCD gros-boutiste (octets dans l'ordre, cf. test_data.cpp ebusd)
+            # PIN: big-endian BCD (bytes in order, cf. ebusd test_data.cpp)
             val = 0
             for byte in chunk:
                 val = val * 100 + (byte >> 4) * 10 + (byte & 15)
         elif base in ("BCD", "HCD"):
-            # BCD/HCD : petit-boutiste (test_data.cpp : octets 26 01 -> 126).
-            # BCD = nibbles decimales ; HCD = valeur hexa de l'octet.
+            # BCD/HCD: little-endian (test_data.cpp: bytes 26 01 -> 126).
+            # BCD = decimal nibbles; HCD = hex value of the byte.
             val, exp = 0, 1
             for byte in chunk:
                 d = byte if base == "HCD" else (byte >> 4) * 10 + (byte & 15)
@@ -453,20 +473,20 @@ def decode_telegram(reply, fields):
             half = 1 << (8 * ln - 1)
             full = 1 << (8 * ln)
             val = u - full if u >= half else u
-        else:               # UIN, ULG, U3N : petit-boutiste
+        else:               # UIN, ULG, U3N: little-endian
             val = int.from_bytes(bytes(chunk), "little")
         pos += ln
-        # diviseur (semantique ebusd) : > 1 -> division ; < 0 -> multiplication par -div
+        # divider (ebusd semantics): > 1 -> division; < 0 -> multiply by -div
         if f.get("div"):
             if f["div"] > 1:
                 val = val / f["div"]
             elif f["div"] < 0:
                 val = val * (-f["div"])
-        # diviseur interne du type (doc ebusd)
+        # internal divider of the type (ebusd doc)
         tdiv = {"D1C": 2, "FLT": 1000, "D2B": 256, "D2C": 16}.get(base)
         if tdiv:
             val = val / tdiv
-        # libelle de template si applicable
+        # template label if applicable
         shown = val
         if val is not None and f.get("enum"):
             try:
@@ -478,48 +498,48 @@ def decode_telegram(reply, fields):
     return out
 
 
-# ---- Verification de la base au demarrage ----
-print("Base SQLite :", DB)
+# ---- Database check at startup ----
+print("SQLite database:", DB)
 if not os.path.exists(DB):
-    print("ERREUR : base introuvable. Lancez d'abord dump_registres.bat (ou verifiez data\\dump_registres.sqlite).")
+    print("ERROR: database not found. Run dump_registres.bat first (or check data\\dump_registres.sqlite).")
 if os.path.exists(DB):
-    print("Taille :", os.path.getsize(DB), "octets")
+    print("Size:", os.path.getsize(DB), "bytes")
     try:
         con = sqlite3.connect(DB, timeout=5)
         n, mn, mx = con.execute(
             "SELECT COUNT(*), MIN(timestamp), MAX(timestamp) FROM mesures").fetchone()
         nerr = con.execute(
             "SELECT COUNT(*) FROM mesures WHERE erreur IS NOT NULL AND erreur <> ''").fetchone()[0]
-        print(f"Contenu : {n} mesures, du {mn} au {mx}")
-        print(f"          {nerr} lignes en erreur")
-        # Mode WAL si possible : lectures concurrentes avec les ecritures du dump
+        print(f"Content: {n} measurements, from {mn} to {mx}")
+        print(f"          {nerr} rows in error")
+        # WAL mode if possible: reads concurrent with dump writes
         try:
             con.execute("PRAGMA journal_mode=WAL")
         except sqlite3.Error:
             pass
-        # Index pour les requetes filtrees/paginees (crees une seule fois, instantanes ici)
+        # Indexes for filtered/paginated queries (created once, instant here)
         try:
             con.execute("CREATE INDEX IF NOT EXISTS idx_mes_reg_ts ON mesures(register, timestamp)")
             con.execute("CREATE INDEX IF NOT EXISTS idx_mes_ts ON mesures(timestamp)")
             con.commit()
         except sqlite3.Error as e:
-            print("ATTENTION : index non crees :", e)
+            print("WARNING: indexes not created:", e)
         con.close()
     except sqlite3.Error as e:
-        print("ATTENTION : lecture impossible pour le moment :", e)
+        print("WARNING: cannot read for now:", e)
 
 FMT_OK = {"uch", "bcd", "uin_le", "uin_le_div10", "sin_le", "sin_le_div10",
           "uin_be", "uin_be_div10", "uin3_le", "uin3_le_div10"}
 VALCOLS = ["uch", "bcd", "uin_le", "uin_le_div10", "sin_le_div10",
            "uin_be_div10", "uin3_le_div10"]
-# Colonnes filtrables (vide / non vide)
+# Filterable columns (empty / non-empty)
 FILT_COLS = {"csv_id", "enum", "reply", "erreur", "uch", "uch_signed", "bcd",
              "uin_le", "uin_le_div10", "sin_le", "sin_le_div10", "uin_be",
              "uin_be_div10", "uin3_le", "uin3_le_div10"}
 
 
 def db_json(sql, params=()):
-    """Execute un SELECT et retourne le JSON (liste de dicts)."""
+    """Executes a SELECT and returns the JSON (list of dicts)."""
     con = sqlite3.connect(DB, timeout=10)
     con.row_factory = sqlite3.Row
     try:
@@ -529,13 +549,13 @@ def db_json(sql, params=()):
         con.close()
 
 
-# Colonnes filtrables (filtre dynamique : colonne + operateur + valeur)
+# Filterable columns (dynamic filter: column + operator + value)
 FILT_ALL = FILT_COLS | {"register", "timestamp"}
 FILT_OPS = {"eq", "ne", "contains", "starts", "lt", "gt", "empty", "nonempty"}
 
 
 def add_filters(conds, params, fl):
-    """Filtres dynamiques : liste JSON [{c: colonne, o: operateur, v: valeur}]."""
+    """Dynamic filters: JSON list [{c: colonne, o: operateur, v: valeur}]."""
     try:
         items = json.loads(fl) if fl else []
     except (ValueError, TypeError):
@@ -566,8 +586,41 @@ def add_filters(conds, params, fl):
     return conds, params
 
 
+# Columns of the detail history table that accept Excel-like value filters
+DETAIL_FCOLS = {"timestamp", "val_dec", "unit", "reply", "uch", "bcd",
+                "uin_le", "uin_le_div10", "sin_le_div10", "uin_be_div10",
+                "uin3_le_div10"}
+RX_NUM = re.compile(r"^-?\d+(\.\d+)?$")
+
+
+def dflt_match(r, col, op, v):
+    """Excel-like filter op on one displayed value of the detail history.
+
+    Works on the enriched rows (val_dec / unit are computed, not SQL columns),
+    so the filtering is done in Python after the rows are decoded."""
+    x = r.get(col)
+    s = "" if x is None else str(x)
+    if op == "empty":
+        return s == ""
+    if op == "nonempty":
+        return s != ""
+    lo, lv = s.lower(), v.lower()
+    if op == "contains":
+        return lv in lo
+    if op == "starts":
+        return lo.startswith(lv)
+    num = RX_NUM.match(s) and RX_NUM.match(v)
+    if op == "eq":
+        return float(s) == float(v) if num else s == v
+    if op == "ne":
+        return not (float(s) == float(v) if num else s == v)
+    if num:
+        return float(s) < float(v) if op == "lt" else float(s) > float(v)
+    return s < v if op == "lt" else s > v
+
+
 def build_where(q):
-    """Construit le WHERE commun ; tous les parametres sont valides/echappes."""
+    """Builds the common WHERE; all parameters are valid/escaped."""
     rx_dt = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
     frm = q.get("from", "")
     to = q.get("to", "")
@@ -600,14 +653,14 @@ def build_where(q):
             ors.append(f"CAST({c} AS REAL) BETWEEN ? AND ?")
             params.extend([lo, hi])
         conds.append("(erreur IS NULL OR erreur = '') AND (" + " OR ".join(ors) + ")")
-    # Filtre colonne vide / non vide (champ fixe, concu pour rester compatible)
+    # Empty / non-empty column filter (fixed field, kept for compatibility)
     col, fil = q.get("col", ""), q.get("fil", "")
     if col in FILT_COLS and fil in ("vide", "nonvide"):
         if fil == "vide":
             conds.append(f"({col} IS NULL OR {col} = '')")
         else:
             conds.append(f"({col} IS NOT NULL AND {col} <> '')")
-    # Filtre par circuit (2e colonne du CSV : boiler, dhw, broadcast...)
+    # Circuit filter (2nd CSV column: boiler, dhw, broadcast...)
     circuit = q.get("circuit", "")
     if circuit:
         regs_c = sorted(r for r, n in CFG_NAME.items() if n.startswith(circuit + "."))
@@ -615,19 +668,19 @@ def build_where(q):
             conds.append("register IN (" + ",".join("?" * len(regs_c)) + ")")
             params.extend(regs_c)
         else:
-            conds.append("1 = 0")   # circuit inconnu : aucune ligne
-    # Mesures sans reponse (le registre n'a pas repondu sur le bus)
+            conds.append("1 = 0")   # unknown circuit: no rows
+    # Measurements without reply (the register did not answer on the bus)
     if q.get("norep", "") == "1":
         conds.append("(reply IS NULL OR reply = '')")
-    # Filtres dynamiques ajoutes/supprimes depuis la page
+    # Dynamic filters added/removed from the page
     add_filters(conds, params, q.get("fl", ""))
     return " AND ".join(conds), params
 
 
 def read_reg(reg):
-    """Lecture live d'un registre via ebusd (hex 3c200002XXXX)."""
+    """Live read of a register via ebusd (hex 3c200002XXXX)."""
     if not re.match(r"^[0-9a-f]{4}$", reg or ""):
-        return "ERR registre invalide"
+        return "ERR invalid register"
     try:
         with socket.create_connection((EBUSD_IP, EBSD_PORT), timeout=2) as s:
             s.sendall(("hex 3c200002" + reg + "\r\n").encode("ascii"))
@@ -647,9 +700,9 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
-        pass  # journal personnalise ci-dessous
+        pass  # custom logging below
 
-    # ---- utilitaires de reponse ----
+    # ---- response helpers ----
     def _send(self, code, body, ctype):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -666,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.exists(path):
             self._send(404, b"not found", "text/plain")
             return
-        # lecture avec retries : le dump ecrit dans la base en continu
+        # read with retries: the dump writes to the database continuously
         for _ in range(6):
             try:
                 with open(path, "rb") as f:
@@ -674,7 +727,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             except OSError:
                 time.sleep(0.25)
-        self._send(503, b"lecture impossible (verrou ?)", "text/plain")
+        self._send(503, b"read failed (lock?)", "text/plain")
 
     # ---- routes ----
     def do_GET(self):
@@ -699,20 +752,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, b"not found", "text/plain")
         except BrokenPipeError:
             pass
-        except Exception as e:  # jamais laisser le serveur tomber
+        except Exception as e:  # never let the server crash
             try:
                 self.send_json({"error": str(e)}, 500)
             except Exception:
                 pass
-            print(time.strftime("%H:%M:%S"), "/data ERREUR :", e)
+            print(time.strftime("%H:%M:%S"), "/data ERROR:", e)
 
     def route_data(self, q):
         view = q.get("view", "stats")
         w, params = build_where(q)
         t0 = time.time()
         if q.get("reg") or q.get("csv"):
-            # trace des filtres actifs pour diagnostiquer (console + viewer.log)
-            log(f"FILTRES view={view} reg={q.get('reg','')!r} csv={q.get('csv','')!r} -> WHERE {w} {params}")
+            # trace active filters for diagnosis (console + viewer.log)
+            log(f"FILTERS view={view} reg={q.get('reg','')!r} csv={q.get('csv','')!r} -> WHERE {w} {params}")
         if view == "stats":
             out = db_json(
                 "SELECT COUNT(*) n, MIN(timestamp) mn, MAX(timestamp) mx,"
@@ -730,7 +783,7 @@ class Handler(BaseHTTPRequestHandler):
                 " uin_le, uin_le_div10, sin_le, sin_le_div10, uin_be, uin_be_div10,"
                 " uin3_le, uin3_le_div10, erreur FROM mesures WHERE " + w +
                 " ORDER BY timestamp DESC LIMIT ? OFFSET ?", params + [limit, offset])
-            # valeur decodee + unite selon la definition CSV de chaque registre
+            # decoded value + unit from each register's CSV definition
             rws = json.loads(rows)
             extra_rows = []
             for r in rws:
@@ -744,12 +797,29 @@ class Handler(BaseHTTPRequestHandler):
                         r["val_dec"] = fmt_display(cfg, raw)
                     r["unit"] = (cfg.get("unit") or "").strip()
                     r["fmt_used"] = fmt_label(cfg)
-                    r["has_fmt"] = True                 # graphes : registre avec format CSV -> col dec
-                # champ principal : decodage positionnel (gere les octets IGN devant)
+                    r["has_fmt"] = True                 # charts: register with CSV format -> col dec
+                # main field: positional decoding (handles leading IGN bytes)
                 vp = val_from_reply(reg, r.get("reply"))
                 if vp is not None:
                     r["val_dec"] = str(vp)
-                # Decomposition : une ligne par champ intermediaire (registres multi-valeurs)
+                # mismatch: the positional decoded value disagrees with the raw column
+                # of the defined format (e.g. boiler_status: 2=heating vs bcd 102)
+                r["val_mismatch"] = ""
+                if cfg:
+                    vm = num_from_reply(reg, r.get("reply"))
+                    raw = r.get(cfg["col"])
+                    raw = "" if raw in (None, "") else str(raw).strip()
+                    if vm is not None and raw != "":
+                        try:
+                            same = abs(float(raw) - float(vm)) < 1e-9
+                        except ValueError:
+                            same = False
+                        if not same:
+                            dec = str(int(vm)) if float(vm).is_integer() else f"{vm:g}"
+                            lbl = r.get("val_dec") or ""
+                            r["val_mismatch"] = dec + (f" ({lbl})" if lbl and lbl != dec else "") \
+                                + f" ≠ {cfg['col']} {raw}"
+                # Breakdown: one row per intermediate field (multi-value registers)
                 fields = CFG_FIELDS.get(reg, [])
                 named = [f for f in fields
                          if f.get("name") and not f["name"].startswith("_")
@@ -767,13 +837,13 @@ class Handler(BaseHTTPRequestHandler):
                                 "/" + str(int(f["div"])) if f.get("div") and f["div"] != 1 else "") + (
                                 " (" + enum_str(f.get("enum")) + ")" if f.get("enum") else "")
                             extra_rows.append(sub)
-            # reinserer chaque sous-ligne juste apres sa ligne principale
+            # re-insert each sub-row right after its main row
             final = []
             for r in rws:
                 final.append(r)
                 for e in extra_rows:
                     if e["timestamp"] == r["timestamp"] and e["reply"] == r["reply"] and "·" in (e.get("csv_id") or ""):
-                        # sous-ligne du meme telegram (meme timestamp + meme reply)
+                        # sub-row of the same telegram (same timestamp + same reply)
                         if e["csv_id"].split(" · ")[0] == (r.get("csv_id") or ""):
                             final.append(e)
             rows = json.dumps(final, ensure_ascii=False)
@@ -781,34 +851,63 @@ class Handler(BaseHTTPRequestHandler):
         elif view == "registres":
             regrows = json.loads(db_json(
                 "SELECT register, csv_id, COUNT(*) n, MAX(timestamp) last,"
-                " COUNT(DISTINCT uch) d_uch, COUNT(DISTINCT bcd) d_bcd,"
-                " COUNT(DISTINCT uin_le) d_uin_le, COUNT(DISTINCT uin_le_div10) d_uin_le_div10,"
-                " COUNT(DISTINCT sin_le_div10) d_sin_le_div10,"
-                " COUNT(DISTINCT uin_be_div10) d_uin_be_div10,"
-                " COUNT(DISTINCT uin3_le_div10) d_uin3_le_div10"
+                # distinct values: empty strings excluded (empty -> value is a
+                # retrieval gap, not a real value change)
+                " COUNT(DISTINCT uch) FILTER (WHERE uch IS NOT NULL AND uch <> '') d_uch,"
+                " COUNT(DISTINCT bcd) FILTER (WHERE bcd IS NOT NULL AND bcd <> '') d_bcd,"
+                " COUNT(DISTINCT uin_le) FILTER (WHERE uin_le IS NOT NULL AND uin_le <> '') d_uin_le,"
+                " COUNT(DISTINCT uin_le_div10) FILTER (WHERE uin_le_div10 IS NOT NULL AND uin_le_div10 <> '') d_uin_le_div10,"
+                " COUNT(DISTINCT sin_le_div10) FILTER (WHERE sin_le_div10 IS NOT NULL AND sin_le_div10 <> '') d_sin_le_div10,"
+                " COUNT(DISTINCT uin_be_div10) FILTER (WHERE uin_be_div10 IS NOT NULL AND uin_be_div10 <> '') d_uin_be_div10,"
+                " COUNT(DISTINCT uin3_le_div10) FILTER (WHERE uin3_le_div10 IS NOT NULL AND uin3_le_div10 <> '') d_uin3_le_div10,"
+                # measurements without any value (no reply): empty -> value transition
+                " SUM(CASE WHEN coalesce(uch,'') = '' AND coalesce(bcd,'') = ''"
+                " AND coalesce(uin_le,'') = '' AND coalesce(uin_le_div10,'') = ''"
+                " AND coalesce(sin_le_div10,'') = '' AND coalesce(uin_be_div10,'') = ''"
+                " AND coalesce(uin3_le_div10,'') = '' THEN 1 ELSE 0 END) n_gap,"
+                # unimplemented detection: total 0100 answers, real answers
+                " SUM(CASE WHEN reply = '0100' THEN 1 ELSE 0 END) n_0100,"
+                " SUM(CASE WHEN coalesce(uch,'') <> '' OR coalesce(bcd,'') <> ''"
+                " OR coalesce(uin_le,'') <> '' OR coalesce(uin_le_div10,'') <> ''"
+                " OR coalesce(sin_le_div10,'') <> '' OR coalesce(uin_be_div10,'') <> ''"
+                " OR coalesce(uin3_le_div10,'') <> '' THEN 1 ELSE 0 END) n_val"
                 " FROM mesures WHERE " + w +
                 " AND (erreur IS NULL OR erreur = '') GROUP BY register, csv_id", params))
-            # Derniere valeur par registre : format du CSV de config si defini, sinon auto
+            # Last value per register: config CSV format if defined, else auto
             con = sqlite3.connect(DB, timeout=10)
             con.row_factory = sqlite3.Row
             cols = ["uch", "bcd", "uin_le", "uin_le_div10", "sin_le_div10",
                     "uin_be_div10", "uin3_le_div10"]
             dcols = ["d_" + c for c in cols]
             n_fmt = 0
+            # unimplemented registers: never a real value, only 0100/empty
+            # answers (dead: n_0100 >= dead_count, possibly_dead otherwise)
+            n_dead = sum(1 for r in regrows
+                         if (r.get("n_val") or 0) == 0
+                         and (r.get("n_0100") or 0) >= DEAD_N)
             out_rows = []
             try:
                 for r in regrows:
                     reg = r["register"]
                     cfg = CFG_FMT.get(reg)
-                    r["has_fmt"] = bool(cfg)      # graphes : marquee les registres avec format CSV (col dec)
+                    r["has_fmt"] = bool(cfg)      # charts: mark registers with a CSV format (col dec)
+                    r["n_val"] = r.get("n_val") or 0
+                    r["n_0100"] = r.get("n_0100") or 0
+                    r["dead"] = r["n_val"] == 0 and r["n_0100"] >= DEAD_N
                     if cfg:
                         n_fmt += 1
                     last = con.execute(
                         "SELECT " + ",".join(cols) + ", reply FROM mesures"
                         " WHERE register = ? AND (erreur IS NULL OR erreur = '')"
+                        # last row WITH a decoded value: an empty reply is a
+                        # retrieval gap, not the register being empty (same
+                        # rule as the detail view, e.g. c07d alternating
+                        # 020101 / no answer)
+                        " AND (" + " OR ".join("coalesce(" + c + ",'') <> ''" for c in cols) + ")"
                         " ORDER BY timestamp DESC LIMIT 1", (reg,)).fetchone()
                     if not last:
                         r["last_val"], r["fmt_used"] = "", fmt_label(cfg)
+                        r["prev_val"], r["prev_ts"] = "", ""
                         r["sub"] = False
                         out_rows.append(r)
                         continue
@@ -818,22 +917,53 @@ class Handler(BaseHTTPRequestHandler):
                         best = max(dcols, key=lambda c: (r.get(c) or 0))
                         use = best[2:]
                     val = last[use] if last[use] not in (None, "") else None
-                    if val is None:   # repli sur la premiere colonne non vide
+                    if val is None:   # fall back to the first non-empty column
                         for c in cols:
                             if last[c] not in (None, ""):
                                 val, use = last[c], c
                                 break
                     r["last_raw"] = ("" if val is None else str(val))
                     r["last_val"] = fmt_display(cfg, val) if (val is not None and cfg) else ("" if val is None else str(val))
-                    # decodage positionnel : le champ principal peut suivre des octets IGN
+                    # positional decoding: the main field may follow IGN bytes
                     vp = val_from_reply(reg, last["reply"])
                     if vp is not None:
                         r["last_val"] = str(vp)
                     r["unit"] = (cfg or {}).get("unit", "") or ""
                     r["fmt_used"] = fmt_label(cfg) if cfg else use
+                    # Previous different value: the last value that differs
+                    # from the current one (shows that the register varies).
+                    # Positional decoding: scan the previous replies and decode
+                    # them the same way; otherwise a single SQL query on the
+                    # decoded column is enough.
+                    r["prev_val"], r["prev_ts"] = "", ""
+                    cur = r["last_val"]
+                    if cur != "":
+                        if vp is not None:
+                            scan = con.execute(
+                                "SELECT timestamp, reply FROM mesures"
+                                " WHERE register = ? AND (erreur IS NULL OR erreur = '')"
+                                " AND reply IS NOT NULL AND reply <> ''"
+                                " ORDER BY timestamp DESC LIMIT 200", (reg,)).fetchall()
+                            for s in scan:
+                                sv = val_from_reply(reg, s["reply"])
+                                if sv is not None and str(sv) != cur:
+                                    r["prev_val"], r["prev_ts"] = str(sv), \
+                                        (s["timestamp"] or "")[:19]
+                                    break
+                        elif val is not None:
+                            pv = con.execute(
+                                "SELECT " + use + " v, timestamp FROM mesures"
+                                " WHERE register = ? AND (erreur IS NULL OR erreur = '')"
+                                " AND " + use + " IS NOT NULL AND " + use + " <> ''"
+                                " AND " + use + " <> ?"
+                                " ORDER BY timestamp DESC LIMIT 1",
+                                (reg, str(val))).fetchone()
+                            if pv and pv["v"] not in (None, ""):
+                                r["prev_val"] = fmt_display(cfg, pv["v"]) if cfg else str(pv["v"])
+                                r["prev_ts"] = (pv["timestamp"] or "")[:19]
                     out_rows.append(r)
-                    # Decomposition : un registre multi-valeurs -> une ligne par champ intermediaire
-                    # (les champs anonymes comptent aussi ; IGN = champs ignores, comptes)
+                    # Breakdown: a multi-value register -> one row per intermediate field
+                    # (anonymous fields count too; IGN = ignored fields, counted)
                     fields = CFG_FIELDS.get(reg, [])
                     valfields = [f for f in fields
                                  if f.get("typ") and not f["typ"].startswith("IGN")
@@ -842,9 +972,9 @@ class Handler(BaseHTTPRequestHandler):
                     if len(valfields) > 1 and last["reply"]:
                         dec = decode_telegram(last["reply"], fields)
                         ndec = len([f for f in dec if f.get("value") is not None])
-                        # ligne globale : nombre de champs decodes et de champs ignores
+                        # global row: number of decoded fields and ignored fields
                         r["fmt_used"] = (r.get("fmt_used") or "") + \
-                            f" | {ndec} décodés, {nign} ignorés"
+                            f" | {ndec} decoded, {nign} ignored"
                         for i, f in enumerate(dec):
                             if ((f.get("typ") or "").startswith("IGN")
                                     or (f.get("name") or "").startswith("_")):
@@ -854,8 +984,9 @@ class Handler(BaseHTTPRequestHandler):
                             sub["sub"] = True
                             sub["parent"] = reg
                             sub["csv_id"] = (r.get("csv_id") or "") + " · " + \
-                                (f["name"] or f"(Anonyme {i})")
+                                (f["name"] or f"(Anonymous {i})")
                             sub["last_raw"] = ""
+                            sub["prev_val"], sub["prev_ts"] = "", ""
                             v = f.get("value")
                             sub["last_val"] = "" if v is None else str(v)
                             sub["unit"] = f.get("unit") or ""
@@ -865,17 +996,18 @@ class Handler(BaseHTTPRequestHandler):
                             out_rows.append(sub)
             finally:
                 con.close()
-            log(f"REGISTRES : {len(regrows)} registres, {n_fmt} avec format du CSV de config")
+            log(f"REGISTERS: {len(regrows)} registers, {n_fmt} with a config CSV format, "
+                f"{n_dead} dead (no value, {DEAD_N}x 0100)")
             out = json.dumps(out_rows, ensure_ascii=False)
         elif view == "circuits":
-            # categories du CSV (2e colonne : boiler, dhw, broadcast...)
+            # CSV categories (2nd column: boiler, dhw, broadcast...)
             cs = sorted({n.split(".")[0] for n in CFG_NAME.values() if n and "." in n})
             out = json.dumps([{"circuit": c} for c in cs])
         elif view == "csvids":
             out = db_json("SELECT DISTINCT csv_id FROM mesures"
                           " WHERE csv_id IS NOT NULL AND csv_id <> '' ORDER BY csv_id")
         elif view == "read":
-            # Lecture immediate d'un registre sur le bus ebusd, avec decodage des champs
+            # Immediate register read on the ebusd bus, with field decoding
             reg = q.get("reg", "")
             if re.match(r"^[0-9a-f]{4}$", reg):
                 resp = read_reg(reg)
@@ -883,24 +1015,54 @@ class Handler(BaseHTTPRequestHandler):
                     out = json.dumps({"resp": resp, "fields": []})
                 else:
                     flds = decode_telegram(resp, CFG_FIELDS.get(reg, []))
-                    # Ajout dans l'historique (meme decodage que le dump)
+                    # Added to history (same decoding as the dump)
                     inserted = insert_measure(reg, resp)
                     out = json.dumps({"resp": resp, "inserted": inserted,
                                       "fields": [{"name": f["name"], "typ": f["typ"],
                                                   "div": f["div"], "unit": f["unit"],
                                                   "value": f["value"]} for f in flds]},
                                      ensure_ascii=False)
-                log(f"LECTURE {reg} -> {resp}" + (" (+ historique)" if not resp.startswith("ERR") and out and '"inserted": true' in out else ""))
+                log(f"READ {reg} -> {resp}" + (" (+ history)" if not resp.startswith("ERR") and out and '"inserted": true' in out else ""))
             else:
-                out = json.dumps({"resp": "ERR registre invalide", "fields": []})
+                out = json.dumps({"resp": "ERR invalid register", "fields": []})
         elif view == "detail":
             reg = q.get("reg", "")
+            # history pagination: page of 20 rows (front), 200 max
+            try:
+                dlimit = min(max(int(q.get("limit", 20)), 1), 200)
+                doffset = max(int(q.get("offset", 0)), 0)
+            except ValueError:
+                dlimit, doffset = 20, 0
+            # Excel-like value filters on the displayed columns (front: "dfl")
+            dflts = []
+            try:
+                items = json.loads(q.get("dfl", "") or "[]")
+                if isinstance(items, list):
+                    dflts = [it for it in items if isinstance(it, dict)
+                             and it.get("c") in DETAIL_FCOLS
+                             and it.get("o") in FILT_OPS]
+            except (ValueError, TypeError):
+                dflts = []
             if re.match(r"^[0-9a-f]{4}$", reg):
-                n = db_json("SELECT COUNT(*) n FROM mesures WHERE register = ?", (reg,))
-                rows = db_json("SELECT * FROM mesures WHERE register = ?"
-                               " ORDER BY timestamp DESC LIMIT 20", (reg,))
-                # valeur decodee + unite pour chaque ligne d'historique (definition CSV)
-                rws = json.loads(rows)
+                nall = json.loads(db_json("SELECT COUNT(*) n FROM mesures"
+                                         " WHERE register = ?", (reg,)))[0]["n"]
+                if dflts:
+                    # filtered history: val_dec is computed per row, so fetch all,
+                    # enrich, filter in Python, then paginate the result
+                    con = sqlite3.connect(DB, timeout=10)
+                    con.row_factory = sqlite3.Row
+                    try:
+                        rr = con.execute("SELECT * FROM mesures WHERE register = ?"
+                                         " ORDER BY timestamp DESC", (reg,)).fetchall()
+                    finally:
+                        con.close()
+                    rws = [dict(r) for r in rr]
+                else:
+                    rows = db_json("SELECT * FROM mesures WHERE register = ?"
+                                   " ORDER BY timestamp DESC LIMIT ? OFFSET ?",
+                                   (reg, dlimit, doffset))
+                    # decoded value + unit for each history row (CSV definition)
+                    rws = json.loads(rows)
                 fields = CFG_FIELDS.get(reg, [])
                 multi = len([f for f in fields
                              if f.get("name") and not f["name"].startswith("_")
@@ -914,11 +1076,11 @@ class Handler(BaseHTTPRequestHandler):
                         if raw not in (None, ""):
                             r["val_dec"] = fmt_display(cfg, raw)
                         r["unit"] = (cfg.get("unit") or "").strip()
-                    # champ principal : decodage positionnel (gere les octets IGN devant)
+                    # main field: positional decoding (handles leading IGN bytes)
                     vp = val_from_reply(reg, r.get("reply"))
                     if vp is not None:
                         r["val_dec"] = str(vp)
-                    # sous-elements : une ligne par champ intermediaire du telegramme
+                    # sub-elements: one row per intermediate field of the telegram
                     r["_subs"] = []
                     if multi and r.get("reply"):
                         for f in decode_telegram(r["reply"], fields):
@@ -927,8 +1089,17 @@ class Handler(BaseHTTPRequestHandler):
                                 r["_subs"].append({"name": f["name"], "typ": f["typ"],
                                                    "unit": f.get("unit") or "",
                                                    "value": "" if f.get("value") is None else f.get("value")})
+                n = nall
+                if dflts:
+                    # Excel-like filters: keep the matching rows, then paginate
+                    rws = [r for r in rws
+                           if all(dflt_match(r, f["c"], f["o"], str(f.get("v", "")))
+                                   for f in dflts)]
+                    n = len(rws)
+                    rws = rws[doffset:doffset + dlimit]
+                    log(f"TRACE detail {reg}: filters {dflts} -> {n}/{nall} rows")
                 rows = json.dumps(rws, ensure_ascii=False)
-                # definitions de tous les champs du CSV, avec decodage multi-valeurs du dernier telegram
+                # definitions of all CSV fields, with multi-value decoding of the last telegram
                 lastreply = None
                 rr = json.loads(rows)
                 if rr:
@@ -939,7 +1110,8 @@ class Handler(BaseHTTPRequestHandler):
                          "unit": f["unit"], "col": f["col"], "value": f["value"],
                          "vals": enum_str(f.get("enum"))}
                         for f in decoded]
-                out = ('{"n":' + str(json.loads(n)[0]["n"])
+                out = ('{"n":' + str(n)
+                       + ',"nall":' + str(nall)
                        + ',"fields":' + json.dumps(flds, ensure_ascii=False)
                        + ',"rows":' + rows + "}")
             else:
@@ -951,10 +1123,10 @@ class Handler(BaseHTTPRequestHandler):
                               " WHERE register = ? AND " + w + " ORDER BY timestamp",
                               [reg] + params)
                 npts = len(json.loads(out))
-                log(f"TRACE registre {reg} colonne {col} : {npts} points [{params[0]} .. {params[1]}]")
+                log(f"TRACE register {reg} column {col}: {npts} points [{params[0]} .. {params[1]}]")
             elif re.match(r"^[0-9a-f]{4}$", reg) and col == "dec":
-                # valeur decodee positionnelle (gere les octets IGN devant le champ,
-                # ex. c300 pump_current_modulation absent des colonnes brutes)
+                # positional decoded value (handles IGN bytes before the field,
+                # e.g. c300 pump_current_modulation absent from raw columns)
                 con = sqlite3.connect(DB, timeout=10)
                 con.row_factory = sqlite3.Row
                 try:
@@ -968,39 +1140,48 @@ class Handler(BaseHTTPRequestHandler):
                     v = num_from_reply(reg, r["reply"])
                     if v is not None:
                         pts.append({"ts": r["ts"], "y": v})
-                out = json.dumps(pts, ensure_ascii=False)
-                log(f"TRACE registre {reg} colonne dec : {len(pts)} points [{params[0]} .. {params[1]}]")
+                # enum map of the main field: lets the front display labels on the y axis
+                cfg = CFG_FMT.get(reg)
+                emap = None
+                if cfg and cfg.get("enum"):
+                    emap = {str(k): v for k, v in cfg["enum"].items()}
+                out = json.dumps({"pts": pts, "enum": emap}, ensure_ascii=False)
+                log(f"TRACE register {reg} column dec: {len(pts)} points [{params[0]} .. {params[1]}]")
             else:
                 out = "[]"
         else:
             out = "[]"
         print(time.strftime("%H:%M:%S"), f"/data view={view} ->",
-              len(out), "octets", f"({time.time()-t0:.2f}s)")
+              len(out), "bytes", f"({time.time()-t0:.2f}s)")
         self._send(200, out.encode("utf-8"), "application/json; charset=utf-8")
 
 def main():
     load_templates()
     load_cfg_formats()
+    # echo the loaded configuration (console + logs\viewer.log)
+    log(f"Configuration: ebusd {EBUSD_IP}:{EBSD_PORT} ({CONF_SRC})")
+    log(f"Configuration: viewer port {VIEWER_PORT}, CSV {os.path.relpath(CFG_CSV, BASE)},"
+        f" templates {os.path.relpath(CFG_TPLF, BASE)}")
     if not os.path.exists(DB):
-        print("Base introuvable :", DB)
+        print("Database not found:", DB)
         sys.exit(1)
     server = None
     for p in range(VIEWER_PORT, VIEWER_PORT + 5):
         try:
             server = ThreadingHTTPServer(("127.0.0.1", p), Handler)
-            print(f"Visionneuse : http://localhost:{p}/  (Ctrl+C pour arreter)")
+            print(f"Viewer: http://localhost:{p}/  (Ctrl+C to stop)")
             break
         except OSError:
             continue
     if not server:
-        print("Impossible d'ouvrir un port local (%d-%d occupes). Fermez les anciens viewer."
+        print("Cannot open a local port (%d-%d in use). Close old viewers."
               % (VIEWER_PORT, VIEWER_PORT + 4))
         sys.exit(1)
     threading.Timer(0.5, lambda: webbrowser.open(f"http://localhost:{server.server_address[1]}/")).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("Arret.")
+        print("Stopped.")
         server.shutdown()
 
 

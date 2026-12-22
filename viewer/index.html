@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Visionneuse dump_registres.sqlite</title>
+<title>dump_registres.sqlite viewer</title>
 <script src="/chart.umd.js"></script>
 <script src="/chartjs-adapter-date-fns.bundle.min.js"></script>
 <style>
@@ -12,9 +12,18 @@
   #bar input, #bar select { padding: 3px 6px; border-radius: 4px; border: none; }
   #bar button { padding: 5px 14px; border-radius: 4px; border: none; background: #ff9f1c; font-weight: bold; cursor: pointer; }
   #main { display: flex; flex: 1; overflow: hidden; }
-  #left { width: 46%; overflow: auto; border-right: 1px solid #ccc; resize: horizontal; min-width: 30%; }
-  .vbtn.active { background: #16324f; color: #fff; border-color: #16324f; }   # vue active
-  #tbl th, #tbl td { white-space: nowrap; }   # colonnes tronquees -> defilement horizontal
+  #left { width: 46%; overflow: auto; min-width: 20%; }
+  #vsplit { flex: none; width: 7px; background: #d0d8e0; cursor: col-resize; }
+  #hsplit { flex: none; height: 7px; background: #d0d8e0; cursor: row-resize; }
+  #vsplit:hover, #hsplit:hover { background: #ff9f1c; }
+  .vbtn.active { background: #16324f; color: #fff; border-color: #16324f; }   /* active view */
+  #tbl th, #tbl td { white-space: nowrap; }   /* truncated columns -> horizontal scroll */
+  #tbl td.wrap { white-space: normal; max-width: 780px; overflow-wrap: anywhere; }   /* long format values -> wrap */
+  /* collapsed filter row: overlays the table, never widens the columns */
+  #tbl tr.fltrow th { padding: 0; height: 20px; position: relative; }   /* spacer band below the titles: the filter fields live in it */
+  #tbl tr.fltrow .fltOv { position: absolute; top: 1px; left: 2px; z-index: 5; white-space: nowrap; background: #fff; }
+  #tbl tr.fltrow .fltOv:focus-within, #tbl tr.fltrow .fltOv:hover { z-index: 20; }
+  .deadbdg { background: #8a94a0; color: #fff; font-size: 9px; padding: 0 3px; border-radius: 3px; vertical-align: middle; }
   #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
   #chartBox { flex: 1; position: relative; min-height: 240px; padding: 8px; }
   #detail { height: 40%; overflow: auto; border-top: 2px solid #16324f; padding: 8px; font-family: Consolas; font-size: 12px; }
@@ -33,13 +42,13 @@
 </head>
 <body>
 <div id="bar">
-  <b>🗄️ Visionneuse eBUS</b>
-  <label>Circuit <select id="fCircuit"><option value="">— tous —</option></select></label>
-  <label>Registres <input id="fReg" placeholder="6847,42d9 ou 4b*" size="16"></label>
+  <b>🗄️ eBUS Viewer</b>
+  <label>Circuit <select id="fCircuit"><option value="">— all —</option></select></label>
+  <label>Registers <input id="fReg" placeholder="6847,42d9 or 4b*" size="16"></label>
   <label>csv_id <input id="fCsv" list="csvIds" placeholder="flame..." size="10"></label>
   <datalist id="csvIds"></datalist>
-  <label>Colonne <select id="fCol">
-    <option value="">— indifférent —</option>
+  <label>Column <select id="fCol">
+    <option value="">— any —</option>
     <option value="csv_id">csv_id</option><option value="enum">enum</option>
     <option value="reply">reply</option><option value="erreur">erreur</option>
     <option value="uch">uch</option><option value="bcd">bcd</option>
@@ -48,22 +57,22 @@
     <option value="uin3_le_div10">uin3_le /10</option>
   </select></label>
   <select id="fColFil">
-    <option value="">indifférent</option>
-    <option value="nonvide">non vide</option>
-    <option value="vide">vide</option>
+    <option value="">any</option>
+    <option value="nonvide">non-empty</option>
+    <option value="vide">empty</option>
   </select>
-  <label>Du <input type="datetime-local" id="fFrom"></label>
-  <label>au <input type="datetime-local" id="fTo"></label>
-  <label><input type="checkbox" id="fMoving"> valeurs qui bougent seulement</label>
-  <label><input type="checkbox" id="fSubs" checked> sous-parties</label>
-  <label><input type="checkbox" id="fNoRep"> sans réponse</label>
-  <label>Valeur <input id="fVal" size="7" placeholder="23.5"></label>
-  <select id="fValMode"><option value="tol">± tolérance</option><option value="range">plage min→max</option></select>
+  <label>From <input type="datetime-local" id="fFrom"></label>
+  <label>to <input type="datetime-local" id="fTo"></label>
+  <label><input type="checkbox" id="fMoving"> moving values only</label>
+  <label><input type="checkbox" id="fSubs" checked> sub-parts</label>
+  <label><input type="checkbox" id="fNoRep"> no reply</label>
+  <label>Value <input id="fVal" size="7" placeholder="23.5"></label>
+  <select id="fValMode"><option value="tol">± tolerance</option><option value="range">range min→max</option></select>
   <input id="fTol" size="5" placeholder="±0.5">
-  <button onclick="fValClear()" title="effacer le filtre valeur">✕</button>
-  <label>🔎 <input id="fProbe" size="6" placeholder="ex 0220" title="registre hexa à interroger directement sur le bus"></label>
-  <button onclick="probeReg()" title="interroger ebusd même sans mesure existante">Interroger</button>
-  <button onclick="toggleFilterForm()">+ Filtre</button>
+  <button onclick="fValClear()" title="clear the value filter">✕</button>
+  <label>🔎 <input id="fProbe" size="6" placeholder="e.g. 0220" title="hex register to query directly on the bus"></label>
+  <button onclick="probeReg()" title="query ebusd even without an existing measurement">Query</button>
+  <button onclick="toggleFilterForm()">+ Filter</button>
   <span id="filterForm" style="display:none">
     <select id="nfCol">
       <option value="register">register</option><option value="timestamp">timestamp</option>
@@ -76,12 +85,12 @@
     </select>
     <select id="nfOp">
       <option value="eq">=</option><option value="ne">≠</option>
-      <option value="contains">contient</option><option value="starts">commence par</option>
-      <option value="lt">inférieur à</option><option value="gt">supérieur à</option>
-      <option value="empty">est vide</option><option value="nonempty">est non vide</option>
+      <option value="contains">contains</option><option value="starts">starts with</option>
+      <option value="lt">less than</option><option value="gt">greater than</option>
+      <option value="empty">is empty</option><option value="nonempty">is non-empty</option>
     </select>
-    <input id="nfVal" size="8" placeholder="valeur">
-    <button onclick="addFilter()" title="ajouter le filtre">✓</button>
+    <input id="nfVal" size="8" placeholder="value">
+    <button onclick="addFilter()" title="add the filter">✓</button>
   </span>
   <span id="chips"></span>
   <label>Format <select id="fFmt">
@@ -89,13 +98,13 @@
     <option value="uch">uch</option><option value="bcd">bcd</option>
     <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
     <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
-    <option value="uin3_le_div10">uin3_le /10</option><option value="reply">reply brut</option>
+    <option value="uin3_le_div10">uin3_le /10</option><option value="reply">raw reply</option>
   </select></label>
-  <button id="vMesures" class="vbtn" onclick="setView('mesures')">Mesures</button>
-  <button id="vRegistres" class="vbtn" onclick="setView('registres')">Registres</button>
+  <button id="vMesures" class="vbtn" onclick="setView('mesures')">Measurements</button>
+  <button id="vRegistres" class="vbtn" onclick="setView('registres')">Registers</button>
   <button onclick="page(-1)">◀</button><span id="pageInfo">1</span><button onclick="page(1)">▶</button>
-  <button onclick="loadData()">Charger</button>
-  <button onclick="plotSel()">📈 Tracer la sélection</button>
+  <button onclick="loadData()">Load</button>
+  <button onclick="plotSel()">📈 Plot selection</button>
   <label>🔴 Live <input id="pReg" placeholder="6847" size="6"></label>
   <select id="pInt"><option value="500">0.5 s</option><option value="1000" selected>1 s</option><option value="5000">5 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select>
   <button onclick="startPoll()">▶</button>
@@ -104,21 +113,23 @@
 </div>
 <div id="main">
   <div id="left"><table id="tbl"><thead id="thead"></thead><tbody></tbody></table></div>
+  <div id="vsplit" title="drag to resize the list / chart panes"></div>
   <div id="right">
     <div id="chartBox"><canvas id="chart"></canvas></div>
     <div id="liveBox" style="display:none; padding:6px; background:#fff7e8; border-top:1px solid #ff9f1c">
       🔴 <b id="liveReg"></b> : <span id="liveVal" style="font-size:1.4em; font-weight:bold">—</span>
       <span id="liveRaw" style="color:#888; font-family:Consolas"></span>
-      <button onclick="liveClear()" style="float:right">effacer</button>
+      <button onclick="liveClear()" style="float:right">clear</button>
     </div>
-    <div id="detail">Cliquez sur un registre pour le détail (formats + essais float IEEE754).</div>
+    <div id="hsplit" title="drag to resize the chart / detail panes"></div>
+    <div id="detail">Click a register for details (formats + IEEE754 float trials).</div>
   </div>
 </div>
 <script>
 let rows = [], sortKey = 'register', sortDir = 1, chart = null;
-let view = 'mesures', pageIdx = 0; const PAGE = 1000;
+let view = 'registres', pageIdx = 0; const PAGE = 1000;
 
-// ---- Couche donnees : le serveur interroge sqlite et renvoie du JSON ----
+// ---- Data layer: the server queries sqlite and returns JSON ----
 async function api(params) {
   const p = new URLSearchParams(params);
   const r = await fetch('/data?' + p.toString());
@@ -144,10 +155,10 @@ function commonParams() {
   };
 }
 
-// ---- Filtres dynamiques (ajout / suppression) ----
+// ---- Dynamic filters (add / remove) ----
 let filters = [];
-const opLabels = { eq: '=', ne: '≠', contains: 'contient', starts: 'commence par',
-                   lt: '<', gt: '>', empty: 'est vide', nonempty: 'est non vide' };
+const opLabels = { eq: '=', ne: '≠', contains: 'contains', starts: 'starts with',
+                   lt: '<', gt: '>', empty: 'is empty', nonempty: 'is non-empty' };
 function toggleFilterForm() { const f = document.getElementById('filterForm'); f.style.display = f.style.display === 'none' ? 'inline' : 'none'; }
 function addFilter() {
   const c = document.getElementById('nfCol').value;
@@ -173,27 +184,27 @@ async function init() {
   try {
     const s = await api({ view: 'stats' });
     if (!s || !s.length || !s[0].n) {
-      document.getElementById('status').textContent = 'Base vide (lancez le dump et attendez le 1er batch).';
+      document.getElementById('status').textContent = 'Empty database (start the dump and wait for the 1st batch).';
       return;
     }
     const st = s[0];
-    document.getElementById('fFrom').value = st.mn.slice(0, 16);   // date de debut par defaut
-    // Pas de date de fin par defaut : toujours voir les dernieres mesures
-    document.getElementById('status').textContent = `  ${st.n} mesures, ${st.mn} → ${st.mx}  (${st.nerr} erreurs)`;
+    document.getElementById('fFrom').value = st.mn.slice(0, 16);   // default start date
+    // No default end date: always see the latest measurements
+    document.getElementById('status').textContent = `  ${st.n} measurements, ${st.mn} → ${st.mx}  (${st.nerr} errors)`;
     loadData();
-    // liste deroulante des circuits (2e colonne du CSV : boiler, dhw, broadcast...)
+    // circuit dropdown (2nd CSV column: boiler, dhw, broadcast...)
     try {
       const cs = await api({ view: 'circuits' });
-      document.getElementById('fCircuit').innerHTML = '<option value="">— tous —</option>' +
+      document.getElementById('fCircuit').innerHTML = '<option value="">— all —</option>' +
         (cs || []).map(c => `<option value="${c.circuit}">${c.circuit}</option>`).join('');
-    } catch (e) { /* filtre optionnel */ }
-    // liste deroulante des csv_id connus
+    } catch (e) { /* optional filter */ }
+    // known csv_id dropdown
     try {
       const ids = await api({ view: 'csvids' });
       document.getElementById('csvIds').innerHTML = (ids || []).map(r => `<option value="${r.csv_id}">`).join('');
-    } catch (e) { /* datalist optionnel */ }
-    setInterval(() => loadData(true), 30000);   // auto-rafraichissement, filtres et page conserves
-    // Entree dans n'importe quel champ de filtre = Charger
+    } catch (e) { /* optional datalist */ }
+    setInterval(() => loadData(true), 30000);   // auto-refresh, filters and page preserved
+    // Enter in any filter field = Load
     document.getElementById('fProbe').addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); probeReg(); }
     });
@@ -207,8 +218,8 @@ async function init() {
       });
     });
   } catch (e) {
-    document.getElementById('status').textContent = 'ERREUR : ' + e.message;
-    document.getElementById('detail').textContent = 'ERREUR : ' + e.message + ' — vérifiez la console PowerShell du viewer.';
+    document.getElementById('status').textContent = 'ERROR: ' + e.message;
+    document.getElementById('detail').textContent = 'ERROR: ' + e.message + ' — check the viewer console.';
   }
 }
 window.addEventListener('load', init);
@@ -223,6 +234,176 @@ function fmtCol(fmt, r) {
 
 function fValClear() { document.getElementById('fVal').value = ''; document.getElementById('fTol').value = ''; loadData(); }
 
+// ---- Human-readable duration for time units (hover tooltip) ----
+// e.g. 960 s -> "16 min", 586.1 h -> "24 d 10 h", 90000 h -> "10 y 3 mo"
+const TIME_MULT = { s: 1, sec: 1, secs: 1, seconds: 1, min: 60, mins: 60, minutes: 60,
+                    h: 3600, hr: 3600, hrs: 3600, hours: 3600, d: 86400, days: 86400 };
+function durStr(v, unit) {
+  const u = (unit || '').trim().toLowerCase();
+  const mult = TIME_MULT[u];
+  const x = parseFloat(v);
+  if (!mult || !isFinite(x)) return '';
+  let t = x * mult;
+  const steps = [[31557600, 'y'], [2629800, 'mo'], [86400, 'd'], [3600, 'h'], [60, 'min'], [1, 's']];
+  const parts = [];
+  let used = 0;
+  for (const [sec, lbl] of steps) {
+    const q = Math.floor(t / sec + 1e-9);
+    if (q > 0) {
+      parts.push(q + ' ' + lbl);
+      t -= q * sec;
+      if (++used === 2) break;   // two adjacent units are enough
+    } else if (used) break;
+  }
+  return parts.join(' ');
+}
+// title attribute for the value cell when the unit is a duration
+function durTitle(v, unit) {
+  const s = durStr(v, unit);
+  return s ? ` title="≈ ${s}"` : '';
+}
+
+// ---- Column filters inside the tables (applied to the loaded rows) ----
+let mFlt = {}, rFlt = {};   // mesures / registers column filter values
+let mTot = 0;                // total measurements of the loaded mesures page (server count)
+let fltFoc = '';             // last edited filter key: focus is restored after re-render
+function fltPass(flt, row) {
+  for (const k in flt) {
+    const f = flt[k];
+    if (Array.isArray(f)) {   // multi-value selection: exact match against the list
+      if (f.length && !f.includes(String(row[k] ?? ''))) return false;
+      continue;
+    }
+    const s = (f || '').trim();
+    if (!s) continue;
+    let x = String(row[k] ?? '');
+    if (k === 'st') {                        // "moving (3)" -> "moving", exact match
+      if (x.split(' (')[0].toLowerCase() !== s.toLowerCase()) return false;
+      continue;
+    }
+    if (!x.toLowerCase().includes(s.toLowerCase())) return false;
+  }
+  return true;
+}
+function fltInput(key, state, w) {
+  const raw = state[key];
+  const v = (Array.isArray(raw) ? '' : raw || '').replace(/"/g, '&quot;');
+  const nsel = Array.isArray(raw) ? raw.length : 0;
+  return `<span class="fltOv"><input id="flt_${key}" value="${nsel ? '' : v}" placeholder="${nsel ? nsel + ' selected' : '⏷'}" title="filter this column" ` +
+         `style="width:${w};padding:1px 3px;font-size:10px" oninput="tFltSet('${key}', this.value)">` +
+         `<button type="button" class="fltMenuBtn" onclick="fltMenu('${key}', this)" title="select values" ` +
+         `style="font-size:10px;padding:0 3px">▾</button></span>`;
+}
+function tFltSet(k, v) {
+  (view === 'mesures' ? mFlt : rFlt)[k] = v;
+  fltFoc = k;
+  if (view === 'mesures') renderMesures(); else renderRegs();
+}
+function fltRefocus() {
+  if (!fltFoc) return;
+  const el = document.getElementById('flt_' + fltFoc);
+  if (el && el.focus) {
+    el.focus();
+    const n = el.value ? el.value.length : 0;
+    try { el.setSelectionRange(n, n); } catch (e) {}
+  } else if (el) { el.focus && el.focus(); }
+}
+function fltActive(f) { return Object.values(f).some(x => Array.isArray(x) ? x.length : x && x.trim()); }
+
+// ---- Multi-value selection popup for a column filter ----
+// State: flt[key] = string ("contains") or array of exact values (checkbox list).
+const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                              .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+let fltPopKey = '';
+function mesViewOf(m) {   // filterable view of a measurement row (columns as displayed)
+  const fmt = document.getElementById('fFmt').value;
+  let v = '';
+  if (fmt !== 'auto' && fmt !== 'reply') v = m[fmt] ?? '';
+  else if (m.uin_le_div10 !== null && m.uin_le_div10 !== '' && m.uin_le_div10 !== undefined) v = m.uin_le_div10;
+  else if (m.uch !== null && m.uch !== '' && m.uch !== undefined) v = m.uch;
+  else v = m.bcd ?? '';
+  if (fmt === 'reply') v = m.reply;
+  if (fmt === 'auto' && m.val_dec) v = m.val_dec;
+  return { timestamp: m.timestamp, register: m.register, csv_id: m.csv_id || '',
+           enum: m.enum || '', value: v, unit: m.unit || '',
+           reply: m.reply ?? '', val_mismatch: m.val_mismatch || '' };
+}
+function regViewOf(r) {   // filterable view of a register row (columns as displayed)
+  return { register: r.register, csv_id: r.csv_id || '', last: r.last || '',
+           n: r.n, st: stTxt(r), last_raw: r.last_raw ?? '',
+           last_val: r.last_val ?? '', prev_val: r.prev_val ?? '', unit: r.unit ?? '',
+           fmt_used: r.fmt_used || r.fmt || '' };
+}
+function fltVals(key) {   // distinct values of a column among the loaded rows
+  const seen = new Set(), out = [];
+  const src = view === 'mesures' ? rows : rows.filter(r => !r.sub);
+  for (const r of src) {
+    let v = String((view === 'mesures' ? mesViewOf(r) : regViewOf(r))[key] ?? '');
+    if (key === 'st') v = v.split(' (')[0];
+    if (!seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  out.sort();
+  return out;
+}
+function fltMenu(key, btn) {
+  closeFltPop();
+  const f = (view === 'mesures' ? mFlt : rFlt)[key];
+  const sel = Array.isArray(f) ? f : [];
+  const vals = fltVals(key).slice(0, 500);   // popup limited to 500 distinct values
+  const pop = document.createElement('div');
+  pop.id = 'fltPop';
+  const rect = btn.getBoundingClientRect();
+  pop.style.cssText = 'position:fixed;z-index:99;background:#fff;border:1px solid #99a;'
+    + 'box-shadow:2px 2px 6px rgba(0,0,0,.25);max-height:280px;overflow:auto;'
+    + `left:${Math.min(rect.left, window.innerWidth - 230)}px;top:${rect.bottom + 2}px;`
+    + 'font-size:11px;padding:4px;min-width:150px';
+  pop.innerHTML =
+    `<div style="border-bottom:1px solid #ccd;padding:2px 0;margin-bottom:2px">
+       <input id="fltSearch" placeholder="type to search..." style="width:135px;padding:1px 3px;font-size:11px"
+              oninput="fltSearch(this.value)" title="narrow the list below (Excel-like)">
+       <label style="margin-left:4px"><input type="checkbox" id="fltAll" onchange="fltAllToggle(this.checked)"> all</label>
+     </div>` +
+    vals.map(v => `<label class="fltRow" style="display:block"><input type="checkbox" class="fltVal" value="${escHtml(v)}"`
+      + (sel.includes(v) ? ' checked' : '') + `> ${escHtml(v) || '(empty)'}</label>`).join('') +
+    `<div style="border-top:1px solid #ccd;padding-top:3px;margin-top:2px">
+       <button type="button" onclick="fltApply()">OK</button>
+       <button type="button" onclick="fltClearSel()">clear</button>
+     </div>`;
+  document.body.appendChild(pop);
+  document.getElementById('fltSearch').focus();
+  fltPopKey = key;
+}
+// Excel-like search box: hide the values that do not contain the typed text
+function fltSearch(q) {
+  q = (q || '').toLowerCase();
+  document.querySelectorAll('#fltPop label.fltRow').forEach(l => {
+    l.style.display = l.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+function fltAllToggle(on) {
+  document.querySelectorAll('#fltPop label.fltRow').forEach(l => {
+    if (l.style.display !== 'none') l.querySelector('input').checked = on;
+  });
+}
+function fltApply() {
+  const vals = [...document.querySelectorAll('#fltPop .fltVal')].filter(c => c.checked).map(c => c.value);
+  const st = view === 'mesures' ? mFlt : rFlt;
+  if (vals.length) st[fltPopKey] = vals; else delete st[fltPopKey];
+  closeFltPop();
+  fltFoc = '';
+  if (view === 'mesures') renderMesures(); else renderRegs();
+}
+function fltClearSel() {
+  delete (view === 'mesures' ? mFlt : rFlt)[fltPopKey];
+  closeFltPop();
+  if (view === 'mesures') renderMesures(); else renderRegs();
+}
+function closeFltPop() { const p = document.getElementById('fltPop'); if (p) p.remove(); }
+document.addEventListener('click', e => {
+  const p = document.getElementById('fltPop');
+  if (p && !p.contains(e.target) && !e.target.closest('.fltMenuBtn')) closeFltPop();
+}, true);
+
 function setView(v) {
   view = v; pageIdx = 0;
   for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres']])
@@ -235,13 +416,13 @@ function loadData(keepPage) {
   if (view === 'mesures') loadMesures(); else loadRegs();
 }
 
-// ---- Vue MESURES ----
+// ---- MEASUREMENTS view ----
 async function loadMesures() {
   try {
     const p = { ...commonParams(), view: 'mesures', limit: PAGE, offset: pageIdx * PAGE };
     const d = await api(p);
     rows = d.rows || [];
-    // meilleur format par registre (sur la page chargee) : sert au trace de la selection
+    // best format per register (on the loaded page): used when plotting the selection
     {
       const fmts = ['uch','bcd','uin_le','uin_le_div10','sin_le_div10','uin_be_div10','uin3_le_div10'];
       const dist = {};
@@ -260,33 +441,43 @@ async function loadMesures() {
         m.fmt = fmtCol(document.getElementById('fFmt').value, m);
       }
     }
-    document.getElementById('thead').innerHTML =
-      '<tr><th>timestamp</th><th>reg</th><th>csv_id</th><th>enum</th><th>valeur</th><th>unité</th><th>reply</th></tr>';
-    const tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
-    const fmt = document.getElementById('fFmt').value;
-    for (const m of rows) {
-      let v = '';
-      if (fmt !== 'auto' && fmt !== 'reply') v = m[fmt] ?? '';
-      else if (m.uin_le_div10 !== null && m.uin_le_div10 !== '' && m.uin_le_div10 !== undefined) v = m.uin_le_div10;
-      else if (m.uch !== null && m.uch !== '' && m.uch !== undefined) v = m.uch;
-      else v = m.bcd ?? '';
-      if (fmt === 'reply') v = m.reply;
-      if (fmt === 'auto' && m.val_dec) v = m.val_dec;   // valeur decodee selon le CSV (enum, /10, ...)
-      const tr = document.createElement('tr');
-      if (sel.has(m.register)) tr.className = 'sel';
-      tr.innerHTML = `<td>${m.timestamp}</td><td><b>${m.register}</b></td><td>${m.csv_id || ''}</td>
-        <td>${m.enum || ''}</td><td>${m.erreur ? '<span style="color:#c1121f">⚠ ' + m.erreur + '</span>' : v}</td><td>${m.unit || ''}</td><td>${m.reply ?? ''}</td>`;
-      tr.onclick = () => detail(m.register);
-      tr.ondblclick = () => { toggleSel(m.register, m.csv_id); };
-      tb.appendChild(tr);
-    }
-    const pages = Math.max(1, Math.ceil(d.tot / PAGE));
-    document.getElementById('pageInfo').textContent = (pageIdx + 1) + '/' + pages;
-    document.getElementById('status').textContent = `  ${d.tot} mesures (page ${(pageIdx+1)}/${pages})`;
-  } catch (e) { document.getElementById('status').textContent = 'ERREUR : ' + e.message; }
+    mTot = d.tot;
+    renderMesures();
+  } catch (e) { document.getElementById('status').textContent = 'ERROR: ' + e.message; }
 }
 
-// ---- Vue REGISTRES ----
+function renderMesures() {
+  document.getElementById('thead').innerHTML =
+    '<tr><th>timestamp</th><th>reg</th><th>csv_id</th><th>enum</th><th>value</th><th>unit</th><th>reply</th><th>mismatch</th></tr>' +
+    '<tr class="fltrow"><th>' + fltInput('timestamp', mFlt, 120) + '</th><th>' + fltInput('register', mFlt, 50) + '</th>' +
+    '<th>' + fltInput('csv_id', mFlt, 110) + '</th><th>' + fltInput('enum', mFlt, 70) + '</th>' +
+    '<th>' + fltInput('value', mFlt, 70) + '</th><th>' + fltInput('unit', mFlt, 45) + '</th>' +
+    '<th>' + fltInput('reply', mFlt, 90) + '</th><th>' + fltInput('val_mismatch', mFlt, 70) + '</th></tr>';
+  const tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
+  let shown = 0;
+  for (const m of rows) {
+    // filterable view of the row (columns as displayed) -> filtering + display value
+    const vw = mesViewOf(m);
+    if (!fltPass(mFlt, vw)) continue;
+    const v = vw.value;
+    shown++;
+    const tr = document.createElement('tr');
+    if (sel.has(m.register)) tr.className = 'sel';
+    tr.innerHTML = `<td>${m.timestamp}</td><td><b>${m.register}</b></td><td>${m.csv_id || ''}</td>
+      <td>${m.enum || ''}</td><td${m.erreur ? '' : durTitle(v, m.unit)}>${m.erreur ? '<span style="color:#c1121f">⚠ ' + m.erreur + '</span>' : v}</td><td>${m.unit || ''}</td><td>${m.reply ?? ''}</td>
+      <td>${m.val_mismatch ? '<span style="color:#b35c00">⚠ ' + m.val_mismatch + '</span>' : ''}</td>`;
+    tr.onclick = () => detail(m.register);
+    tr.ondblclick = () => { toggleSel(m.register, m.csv_id); };
+    tb.appendChild(tr);
+  }
+  const pages = Math.max(1, Math.ceil(mTot / PAGE));
+  document.getElementById('pageInfo').textContent = (pageIdx + 1) + '/' + pages;
+  document.getElementById('status').textContent = `  ${mTot} measurements (page ${(pageIdx+1)}/${pages})`
+    + (fltActive(mFlt) ? ` — ${shown} shown (column filter on the current page)` : '');
+  fltRefocus();
+}
+
+// ---- REGISTERS view ----
 async function loadRegs() {
   try {
     const p = { ...commonParams(), view: 'registres' };
@@ -297,23 +488,39 @@ async function loadRegs() {
       r.fmt = fmtCol(document.getElementById('fFmt').value, r);
     });
     if (document.getElementById('fMoving').checked) rows = rows.filter(r => r.dmax > 1);
-    renderRegs();
-    document.getElementById('status').textContent = `  ${rows.length} registres`;
-  } catch (e) { document.getElementById('status').textContent = 'ERREUR : ' + e.message; }
+    renderRegs();   // also updates the status line (registers + column filter)
+  } catch (e) { document.getElementById('status').textContent = 'ERROR: ' + e.message; }
 }
 
 function renderRegs() {
   document.getElementById('thead').innerHTML =
     '<tr><th onclick="sort(\'register\')">reg</th><th onclick="sort(\'csv_id\')">csv_id</th>' +
-    '<th onclick="sort(\'last\')">dernière mesure</th>' +
-    '<th onclick="sort(\'n\')">n</th><th onclick="sort(\'dmax\')">varie</th>' +
-    '<th onclick="sort(\'last_raw\')">valeur brute</th>' +
-    '<th onclick="sort(\'last_val\')">dernière valeur</th>' +
-    '<th>unité</th><th onclick="sort(\'fmt_used\')">format</th></tr>';
+    '<th onclick="sort(\'last\')">last measurement</th>' +
+    '<th onclick="sort(\'n\')">n</th><th onclick="sort(\'dmax\')">varies</th>' +
+    '<th onclick="sort(\'last_raw\')">raw value</th>' +
+    '<th onclick="sort(\'last_val\')">last value</th>' +
+    '<th onclick="sort(\'prev_val\')">prev value</th>' +
+    '<th>unit</th><th onclick="sort(\'fmt_used\')">format</th></tr>' +
+    // column filter row: applied to the loaded registers (client-side)
+    '<tr class="fltrow"><th>' + fltInput('register', rFlt, 50) + '</th><th>' + fltInput('csv_id', rFlt, 110) + '</th>' +
+    '<th>' + fltInput('last', rFlt, 120) + '</th><th>' + fltInput('n', rFlt, 45) + '</th>' +
+    '<th><span class="fltOv"><select id="flt_st" onchange="rFlt.st = this.value; fltFoc = \'st\'; renderRegs();" ' +
+      'title="filter this column" style="font-size:10px;padding:1px">' +
+      '<option value=""' + (rFlt.st ? '' : ' selected') + '>—</option>' +
+      '<option value="moving"' + (rFlt.st === 'moving' ? ' selected' : '') + '>moving</option>' +
+      '<option value="invariant"' + (rFlt.st === 'invariant' ? ' selected' : '') + '>invariant</option>' +
+      '<option value="recovered"' + (rFlt.st === 'recovered' ? ' selected' : '') + '>recovered</option>' +
+      '<option value="dead"' + (rFlt.st === 'dead' ? ' selected' : '') + '>dead</option>' +
+      '<option value="possibly_dead"' + (rFlt.st === 'possibly_dead' ? ' selected' : '') + '>possibly_dead</option>' +
+      '<option value="no value"' + (rFlt.st === 'no value' ? ' selected' : '') + '>no value</option></select></span></th>' +
+    '<th>' + fltInput('last_raw', rFlt, 80) + '</th><th>' + fltInput('last_val', rFlt, 70) + '</th>' +
+    '<th>' + fltInput('prev_val', rFlt, 70) + '</th>' +
+    '<th>' + fltInput('unit', rFlt, 45) + '</th><th>' + fltInput('fmt_used', rFlt, 60) + '</th></tr>';
   const tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
-  // tri : on trie les lignes principales, les sous-parties suivent leur parent
+  // sort: main rows are sorted, sub-parts follow their parent
   const showSubs = document.getElementById('fSubs').checked;
-  const mains = rows.filter(r => !r.sub);
+  // filterable view of a register row (shared helper regViewOf)
+  const mains = rows.filter(r => !r.sub && fltPass(rFlt, regViewOf(r)));
   const subsOf = {};
   for (const r of rows) if (r.sub) (subsOf[r.parent] = subsOf[r.parent] || []).push(r);
   mains.sort((a,b) => (a[sortKey] > b[sortKey] ? sortDir : -sortDir));
@@ -325,19 +532,38 @@ function renderRegs() {
   for (const r of ordered) {
     const tr = document.createElement('tr');
     if (sel.has(r.register)) tr.className = 'sel';
-    tr.innerHTML = `<td><b>${r.register}</b></td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
-      <td class="${r.dmax > 1 ? 'bouge' : 'inv'}">${r.dmax > 1 ? 'bouge ('+r.dmax+')' : 'invariant'}</td>
-      <td style="color:#888">${r.last_raw ?? ''}</td><td><b>${r.last_val ?? ''}</b></td><td>${r.unit ?? ''}</td><td>${r.fmt_used || r.fmt || ''}</td>`;
+    tr.innerHTML = `<td><b>${r.register}</b>${r.dead && !r.sub ? ' <span class="deadbdg" title="unimplemented: never a real value, ' + r.n_0100 + ' empty (0100) answers">dead</span>' : ''}</td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
+      <td class="${r.dmax > 1 ? 'bouge' : 'inv'}">${stTxt(r)}</td>
+      <td style="color:#888">${r.last_raw ?? ''}</td><td${durTitle(r.last_val, r.unit)}><b>${r.last_val ?? ''}</b></td><td style="color:#a86"${r.prev_ts ? ` title="previous different value: ${r.prev_ts}"` : ''}>${r.prev_val ?? ''}</td><td>${r.unit ?? ''}</td><td class="wrap">${r.fmt_used || r.fmt || ''}</td>`;
     tr.onclick = () => detail(r.register);
     tr.ondblclick = () => { toggleSel(r.register, r.csv_id); };
     tb.appendChild(tr);
   }
+  document.getElementById('status').textContent = `  ${rows.filter(r => !r.sub).length} registers`
+    + (fltActive(rFlt) ? ` — ${mains.length} shown (column filter)` : '');
+  fltRefocus();
 }
 function sort(k) { if (sortKey === k) sortDir = -sortDir; else sortKey = k; renderRegs(); }
 
+// "varies" status: moving only if at least 2 real values were compared.
+// Empty -> value is a retrieval gap, not a change: shown as "recovered".
+// "varies" status. A register that never answered a real value is typed by
+// its empty answers only: dead (>= dead_count x 0100), possibly_dead (at
+// least one 0100, below dead_count), no value (only gaps, no 0100 at all).
+function stTxt(r) {
+  if (!r.n_val) {
+    if (r.dead) return 'dead (' + r.n_0100 + 'x 0100)';
+    if (r.n_0100 > 0) return 'possibly_dead (' + r.n_0100 + 'x 0100)';
+    return 'no value';
+  }
+  if (r.dmax > 1) return 'moving (' + r.dmax + ')';
+  if (r.n_gap > 0 && r.n > r.n_gap) return 'recovered (' + r.n_gap + ' empty)';
+  return 'invariant';
+}
+
 const sel = new Map();  // register -> {csv_id, fmt}
 
-// ---- Polling live d'un registre via /poll (ebusd direct) ----
+// ---- Live polling of a register via /poll (direct ebusd) ----
 let pollTimer = null, liveChart = null, liveData = null, pollReg = '';
 function decodeReply(hex) {
   const h = (hex.split(/\s+/)[0] || '');
@@ -362,19 +588,24 @@ async function pollOnce() {
   try {
     const txt = await (await fetch('/poll?reg=' + pollReg)).text();
     const d = decodeReply(txt);
-    let v = d.uin_le_div10 || d.uch || d.bcd || '?';
-    document.getElementById('liveVal').textContent = v;
+    // first non-empty value (0 is a real value, not a fallback)
+    const v = [d.uin_le_div10, d.uch, d.bcd].find(x => x !== '' && x !== undefined && x !== null);
+    document.getElementById('liveVal').textContent = v ?? '?';
     document.getElementById('liveRaw').textContent = '  (' + txt + ')';
-    const now = new Date();
-    liveData.push({ x: now, y: parseFloat(v) });
-    if (liveData.length > 2000) liveData.shift();
-    if (liveChart) liveChart.update('none');
+    // charts: empty values are skipped, never replaced by 0
+    const y = parseFloat(v);
+    if (isFinite(y)) {
+      const now = new Date();
+      liveData.push({ x: now, y, ts: tsFmt(now), reg: pollReg });
+      if (liveData.length > 2000) liveData.shift();
+      if (liveChart) liveChart.update('none');
+    }
   } catch (e) { document.getElementById('liveVal').textContent = 'ERR'; }
 }
 function startPoll() {
   stopPoll();
   pollReg = document.getElementById('pReg').value.trim().toLowerCase();
-  if (!/^[0-9a-f]{4}$/.test(pollReg)) { document.getElementById('detail').textContent = 'Registre live invalide (4 chiffres hex).'; return; }
+  if (!/^[0-9a-f]{4}$/.test(pollReg)) { document.getElementById('detail').textContent = 'Invalid live register (4 hex digits).'; return; }
   document.getElementById('liveBox').style.display = 'block';
   document.getElementById('liveReg').textContent = '0x' + pollReg;
   liveData = [];
@@ -382,7 +613,7 @@ function startPoll() {
   liveChart = new Chart(document.getElementById('chart'), {
     type: 'line',
     data: { datasets: [{ label: 'LIVE ' + pollReg, data: liveData, borderWidth: 2, pointRadius: 0, tension: .2, borderColor: '#d62828' }] },
-    options: { animation: false, parsing: false, scales: { x: { type: 'time' }, y: { beginAtZero: false } } }
+    options: { animation: false, parsing: false, onClick: chartPoint, scales: { x: xOpts(), y: { beginAtZero: false } } }
   });
   pollOnce();
   pollTimer = setInterval(pollOnce, parseInt(document.getElementById('pInt').value));
@@ -394,116 +625,298 @@ function toggleSel(reg, csv) {
   if (view === 'registres') renderRegs(); else loadData(true);
 }
 
-// ---- Lecture immediate du registre sur le bus ebusd ----
+// ---- Immediate register read on the ebusd bus ----
 async function queryBus(reg) {
   try {
-    document.getElementById('detail').innerHTML = '⏳ Interrogation du registre ' + reg + ' sur le bus...';
+    document.getElementById('detail').innerHTML = '⏳ Querying register ' + reg + ' on the bus...';
     const r = await api({ view: 'read', reg });
     if (r.resp && r.resp.startsWith('ERR')) {
       document.getElementById('detail').innerHTML =
-        `<b>Registre ${reg}</b> — <span style="color:#c1121f">⚠ pas de réponse : ${r.resp}</span>`;
+        `<b>Register ${reg}</b> — <span style="color:#c1121f">⚠ no reply: ${r.resp}</span>`;
       return;
     }
-    let out = ` → <b>${r.resp}</b>` + (r.inserted ? ' <span style="color:#2a7d2a">✓ ajoutée à l\'historique</span>' : '');
+    let out = ` → <b>${r.resp}</b>` + (r.inserted ? ' <span style="color:#2a7d2a">✓ added to history</span>' : '');
     const vals = (r.fields || []).filter(f => f.value !== null && f.value !== undefined && f.value !== '');
-    if (vals.length) out += '  ' + vals.map((f, i) => `${f.name || '(Anonyme ' + i + ')'} = <b>${f.value}</b>${f.unit ? ' ' + f.unit : ''}`).join(', ');
-    // rafraichit le detail (l'historique contient maintenant la nouvelle mesure), puis re-affiche le resultat
+    if (vals.length) out += '  ' + vals.map((f, i) => `${f.name || '(Anonymous ' + i + ')'} = <b>${f.value}</b>${f.unit ? ' ' + f.unit : ''}`).join(', ');
+    // refresh the detail (history now contains the new measurement), then show the result again
     await detail(reg);
     const el = document.getElementById('busResult');
     if (el) el.innerHTML = out;
-    else document.getElementById('detail').innerHTML = `<b>Registre ${reg}</b> ${out}`;
-  } catch (e) { document.getElementById('detail').innerHTML = 'ERREUR : ' + e.message; }
+    else document.getElementById('detail').innerHTML = `<b>Register ${reg}</b> ${out}`;
+  } catch (e) { document.getElementById('detail').innerHTML = 'ERROR: ' + e.message; }
 }
-// Interrogation directe d'un registre quelconque (aucune mesure preexistante requise)
+// Direct probe of any register (no pre-existing measurement required)
 async function probeReg() {
   const reg = document.getElementById('fProbe').value.trim().toLowerCase();
   if (!/^[0-9a-f]{4}$/.test(reg)) {
-    document.getElementById('detail').innerHTML = 'Registre invalide : 4 chiffres hexadécimaux attendus (ex. 0220).';
+    document.getElementById('detail').innerHTML = 'Invalid register: 4 hexadecimal digits expected (e.g. 0220).';
     return;
   }
   await queryBus(reg);
 }
 
-// Trace un seul registre depuis le bouton du detail
-async function plotOne(reg) {
-  stopPoll();
+// Y axis options: keep integer-only ticks when all values are integers,
+// and replace numbers by their enum labels when a map is available
+function yOpts(data, emap) {
+  const ticks = {};
+  if (data.length && data.every(p => Number.isInteger(p.y))) ticks.precision = 0;
+  if (emap && Object.keys(emap).length) {
+    ticks.stepSize = 1;
+    ticks.callback = v => (emap[String(v)] !== undefined ? emap[String(v)] : v);
+  }
+  return { beginAtZero: false, ticks };
+}
+// X axis: European date/time (24h). The date (dd/MM) is shown only on the first
+// tick of each day (and on the very first tick); other ticks show HH:mm only.
+function xOpts() {
+  return { type: 'time',
+    ticks: { maxRotation: 0, autoSkip: true,
+      // custom label: full "dd/MM HH:mm" when the day changes, else "HH:mm"
+      callback: function (v, i, ticks) {
+        const d = new Date(ticks[i].value);
+        if (isNaN(d)) return '';
+        const p2 = n => String(n).padStart(2, '0');
+        const hm = p2(d.getHours()) + ':' + p2(d.getMinutes());
+        const prev = i > 0 ? new Date(ticks[i - 1].value) : null;
+        if (!prev || isNaN(prev) || prev.getDate() !== d.getDate())
+          return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + hm;
+        return hm;
+      } },
+    time: {
+      displayFormats: {
+        millisecond: 'dd/MM HH:mm:ss', second: 'dd/MM HH:mm:ss',
+        minute: 'dd/MM HH:mm', hour: 'dd/MM HH:mm',
+        day: 'dd/MM', week: 'dd/MM', month: 'MM/yyyy', quarter: 'MM/yyyy', year: 'yyyy'
+      }
+    } };
+}
+// 'YYYY-MM-DD HH:MM:SS' (same format as the history timestamps)
+function tsFmt(d) {
+  const p2 = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' '
+       + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+}
+
+// Click on a chart point: find the matching measurement in the history
+async function chartPoint(evt, els, ch) {
+  const el = els[0];
+  if (!el) return;
+  const p = ch.data.datasets[el.datasetIndex].data[el.index];
+  if (!p || !p.reg) return;
+  let html = `<b>Point</b>: ${p.reg} — ${p.ts ?? ''} — value ${p.y}`;
+  try {
+    // 1-minute window around the clicked point (filter granularity: minutes)
+    const m = (p.ts || '').slice(0, 16).replace(' ', 'T');
+    const d = await api({ view: 'mesures', reg: p.reg, from: m, to: m, limit: 60 });
+    const rows = (d.rows || []).filter(r => r.timestamp === p.ts && !(r.csv_id || '').includes('·'));
+    if (rows.length) {
+      const r = rows[0];
+      html += `<br>reply: <b>${r.reply ?? ''}</b> · csv_id: ${r.csv_id || ''} · enum: ${r.enum || ''}` +
+        `<br>uch=${r.uch ?? ''} · bcd=${r.bcd ?? ''} · uin_le=${r.uin_le ?? ''} · /10=${r.uin_le_div10 ?? ''}` +
+        ` · sin/10=${r.sin_le_div10 ?? ''} · be/10=${r.uin_be_div10 ?? ''} · uin3/10=${r.uin3_le_div10 ?? ''}` +
+        (r.erreur ? ` · <span style="color:#c1121f">⚠ ${r.erreur}</span>` : '') +
+        `<br><button onclick="detail('${p.reg}')" style="padding:2px 10px">↩ Register detail</button>`;
+    } else html += ' (measurement not found in the history)';
+  } catch (e) { html += ' (history unavailable: ' + e.message + ')'; }
+  document.getElementById('detail').innerHTML = html;
+}
+
+// Tooltip label: enum values translated through the map when available
+function ttLabel(ctx, emap) {
+  const v = ctx.parsed.y;
+  const lbl = (emap && emap[String(v)] !== undefined) ? emap[String(v)] : v;
+  return ctx.dataset.label.split(' (')[0] + ': ' + lbl;
+}
+
+// Plot a single register from the detail button
+// quiet = auto-plot from detail(): keep the detail panel untouched, and never
+// touch the live-poll chart (opening a detail while polling leaves it alone)
+async function plotOne(reg, quiet) {
+  if (quiet) { if (liveChart) return; }
+  else stopPoll();
   const fmt = document.getElementById('fFmt').value;
   const from = document.getElementById('fFrom').value || '';
   const to = document.getElementById('fTo').value || '';
   const meta = (rows.find(r => r.register === reg)) || {};
   let col;
   if (fmt !== 'auto' && fmt !== 'reply') col = fmt;
-  else if (meta.has_fmt) col = 'dec';   // valeur decodee positionnelle (gere les octets IGN, ex. c300)
+  else if (meta.has_fmt) col = 'dec';   // positional decoded value (handles IGN bytes, e.g. c300)
   else if (meta.fmt) col = meta.fmt;
   else col = fmtCol('auto', meta);
-  const colLbl = col === 'dec' ? 'décodée' : col;
+  const colLbl = col === 'dec' ? 'decoded' : col;
   const detailEl = document.getElementById('detail');
   const saved = detailEl.innerHTML;
   try {
-    const pts = await api({ view: 'serie', reg, col, from, to });
+    const res = await api({ view: 'serie', reg, col, from, to });
+    // decoded series carry an enum map alongside the points
+    const emap = (col === 'dec' && res && res.enum) ? res.enum : null;
+    const pts = Array.isArray(res) ? res : (res && res.pts) || [];
     const data = (pts || []).filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
-      .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y) }))
+      .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y), ts: m.ts, reg }))
       .filter(p => isFinite(p.x) && isFinite(p.y));
     if (chart) chart.destroy();
     chart = new Chart(document.getElementById('chart'), {
       type: 'line',
       data: { datasets: [{ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')' + (meta.unit ? ' ' + meta.unit : ''),
                            data, borderWidth: 1.5, pointRadius: 0, tension: .2 }] },
-      options: { animation: false, parsing: false, scales: {
-        x: { type: 'time', ticks: { maxRotation: 0 } },
-        y: { beginAtZero: false }
+      options: { animation: false, parsing: false,
+        onClick: chartPoint,   // click a point -> find the measurement
+        plugins: { tooltip: { callbacks: { label: ctx => ttLabel(ctx, emap) } } },
+        scales: {
+        x: xOpts(),
+        y: yOpts(data, emap)
       }}
     });
-    detailEl.innerHTML = `<b>Graphe</b> : ${reg} (${col}) — ${data.length} points`
-      + (data.length ? ' <button onclick="detail(\'' + reg + '\')" style="padding:2px 10px">↩ Revenir au détail</button>' : ' (aucune donnée)');
+    if (quiet) return;
+    detailEl.innerHTML = `<b>Chart</b>: ${reg} (${col}) — ${data.length} points`
+      + (data.length ? ' <button onclick="detail(\'' + reg + '\', false, true)" style="padding:2px 10px">↩ Back to detail</button>' : ' (no data)');
   } catch (e) {
-    detailEl.innerHTML = 'ERREUR : ' + e.message + ' <button onclick="detail(\'' + reg + '\')" style="padding:2px 10px">↩ Revenir au détail</button>';
+    if (quiet) return;
+    detailEl.innerHTML = 'ERROR: ' + e.message + ' <button onclick="detail(\'' + reg + '\', false, true)" style="padding:2px 10px">↩ Back to detail</button>';
   }
 }
 
-// ---- Detail d'un registre (20 dernieres mesures) ----
-async function detail(reg) {
+// ---- Register detail: paginated history with sortable columns ----
+const DPAGE = 20;
+let dCache = null;            // last detail payload {reg, d}
+let dOff = 0, dSortKey = '', dSortDir = 1;
+let dFlts = [];               // Excel-like value filters of the history table
+let dFltOpen = false;         // filter form visibility
+
+async function detail(reg, keepPage, noChart) {
+  if (!keepPage) dOff = 0;
+  if (!dCache || dCache.reg !== reg) dFlts = [];   // filters belong to one register
   try {
-    const d = await api({ view: 'detail', reg });
-    const ms = d.rows || [];
-    if (!ms.length) return;
-    const last = ms[0];
-    let html = `<b>Registre ${reg}</b> ${last.csv_id ? '<span class="tag">'+last.csv_id+'</span>' : ''} — <b>${d.n} mesures au total</b>, 20 dernières affichées
-      <button onclick="queryBus('${reg}')" style="padding:2px 10px">📡 Interroger ebusd</button>
-      <button onclick="plotOne('${reg}')" style="padding:2px 10px" title="tracer ce registre sur le graphe">📈 Tracer</button>
+    const d = await api({ view: 'detail', reg, limit: DPAGE, offset: dOff * DPAGE,
+                          dfl: dFlts.length ? JSON.stringify(dFlts) : '' });
+    dCache = { reg, d };
+    renderDetail();
+    // opening a register from a table row also plots it on the chart
+    if (!noChart) plotOne(reg, true);
+  } catch (e) { document.getElementById('detail').textContent = 'ERROR: ' + e.message; }
+}
+function dPage(delta) {
+  if (!dCache) return;
+  const pages = Math.max(1, Math.ceil((dCache.d.n || 0) / DPAGE));
+  dOff = Math.min(Math.max(0, dOff + delta), pages - 1);
+  detail(dCache.reg, true, true);   // page change: no re-plot, the chart is already shown
+}
+function dSort(k) {
+  if (dSortKey === k) dSortDir = -dSortDir; else { dSortKey = k; dSortDir = 1; }
+  if (dCache) renderDetail();
+}
+// sort comparator: numeric when both values are numbers, else string
+function dCmp(a, b) {
+  const x = (a[dSortKey] ?? '') + '', y = (b[dSortKey] ?? '') + '';
+  const fx = parseFloat(x), fy = parseFloat(y);
+  const c = (x.trim() !== '' && y.trim() !== '' && isFinite(fx) && isFinite(fy)) ? fx - fy : x.localeCompare(y);
+  return c * dSortDir;
+}
+// Excel-like value filters on the history table (same operators as the main view)
+function dToggleFilterForm() { dFltOpen = !dFltOpen; renderDetail(); }
+function dAddFilter() {
+  const c = document.getElementById('dNfCol').value;
+  const o = document.getElementById('dNfOp').value;
+  const v = document.getElementById('dNfVal').value.trim();
+  if (!c || !o) return;
+  if (o !== 'empty' && o !== 'nonempty' && !v) return;
+  dFlts.push({ c, o, v });
+  dOff = 0;
+  detail(dCache.reg, true, true);
+}
+function dDelFilter(i) {
+  dFlts.splice(i, 1);
+  dOff = 0;
+  detail(dCache.reg, true, true);
+}
+function dRenderChips() {
+  const el = document.getElementById('dChips');
+  if (!el) return;
+  el.innerHTML = dFlts.map((f, i) =>
+    `<span class="chip">${f.c} ${opLabels[f.o]}${f.v ? ' ' + f.v : ''}` +
+    `<a href="#" onclick="dDelFilter(${i});return false">✕</a></span>`).join('');
+}
+function renderDetail() {
+  const { reg, d } = dCache;
+  let ms = (d.rows || []).slice();
+  if (!ms.length) {
+    document.getElementById('detail').innerHTML =
+      `<b>Register ${reg}</b> — no measurement` + (dFlts.length ? ' matches the current filters.' : ' found.');
+    dRenderChips();
+    return;
+  }
+  const last = ms[0];
+  if (dSortKey) ms.sort(dCmp);
+  const pages = Math.max(1, Math.ceil((d.n || ms.length) / DPAGE));
+  let html = `<b>Register ${reg}</b> ${last.csv_id ? '<span class="tag">'+last.csv_id+'</span>' : ''} — <b>${d.n} measurements in total</b>` +
+      (dFlts.length && d.nall > d.n ? ` <span style="color:#b45309">(filtered from ${d.nall})</span>` : '') +
+      `, page ${dOff + 1}/${pages}
+      <button onclick="queryBus('${reg}')" style="padding:2px 10px">📡 Query ebusd</button>
+      <button onclick="plotOne('${reg}')" style="padding:2px 10px" title="plot this register on the chart">📈 Plot</button>
+      <button onclick="dToggleFilterForm()" title="Excel-like value filter on the history columns">🔍 Filter</button>
       <span id="busResult" style="font-family:Consolas"></span><br>`;
-    // Definitions des champs du CSV de config, avec valeur et unite par champ
+    // value filter form + active filter chips (same operators as the main view)
+    html += `<span id="dFilterForm" style="display:${dFltOpen ? 'inline' : 'none'}">
+      <select id="dNfCol">
+        <option value="timestamp">timestamp</option><option value="val_dec">decoded value</option>
+        <option value="unit">unit</option><option value="reply">reply</option>
+        <option value="uch">uch</option><option value="bcd">bcd</option>
+        <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
+        <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
+        <option value="uin3_le_div10">uin3_le /10</option>
+      </select>
+      <select id="dNfOp">
+        <option value="eq">=</option><option value="ne">≠</option>
+        <option value="contains">contains</option><option value="starts">starts with</option>
+        <option value="lt">less than</option><option value="gt">greater than</option>
+        <option value="empty">is empty</option><option value="nonempty">is non-empty</option>
+      </select>
+      <input id="dNfVal" size="8" placeholder="value" onkeydown="if (event.key === 'Enter') { event.preventDefault(); dAddFilter(); }">
+      <button onclick="dAddFilter()" title="add the filter">✓</button>
+    </span>
+    <span id="dChips"></span><br>`;
+    // Field definitions from the config CSV, with per-field value and unit
     if (d.fields && d.fields.length) {
-      html += '<table><tr><th>champ</th><th>type</th><th>diviseur</th><th>valeur décodée</th><th>unité</th></tr>';
+      html += '<table><tr><th>field</th><th>type</th><th>divider</th><th>decoded value</th><th>unit</th></tr>';
       d.fields.forEach((f, i) => {
-        if (f.name && f.name.startsWith('_')) return;   // champs de liaison : non affiches
+        if (f.name && f.name.startsWith('_')) return;   // link fields: not displayed
         const v = (f.value === null || f.value === undefined) ? '' :
           (typeof f.value === 'number' ? (f.value % 1 ? f.value.toFixed(2).replace(/0+$/,'').replace(/\.$/,'') : f.value) : f.value);
-        const libelle = f.name || `(Anonyme ${i})`;
+        const label = f.name || `(Anonymous ${i})`;
         const valUnit = v !== '' && f.unit ? `${v} ${f.unit}` : v;
         const typ = (f.typ || '') + (f.vals ? ` (${f.vals})` : '');
-        html += `<tr><td><b>${libelle}</b></td><td>${typ}</td><td>${f.div && f.div !== 1 ? f.div : ''}</td><td><b>${valUnit}</b></td><td>${f.unit || ''}</td></tr>`;
+        html += `<tr><td><b>${label}</b></td><td>${typ}</td><td>${f.div && f.div !== 1 ? f.div : ''}</td><td${durTitle(v, f.unit)}><b>${valUnit}</b></td><td>${f.unit || ''}</td></tr>`;
       });
       html += '</table><br>';
     }
-    html += '<table><tr><th>timestamp</th><th>valeur décodée</th><th>unité</th><th>reply</th><th>uch</th><th>bcd</th><th>uin_le</th><th>/10</th><th>sin/10</th><th>be/10</th><th>uin3/10</th></tr>';
+    // history table: clickable headers sort the current page
+    const th = k => `<th onclick="dSort('${k}')" title="click to sort">${k === dSortKey ? (dSortDir > 0 ? '▲ ' : '▼ ') : ''}`;
+    html += '<table><tr>' + th('timestamp') + 'timestamp</th>' + th('val_dec') + 'decoded value</th><th>unit</th>'
+      + th('reply') + 'reply</th>' + th('uch') + 'uch</th>' + th('bcd') + 'bcd</th>'
+      + th('uin_le') + 'uin_le</th>' + th('uin_le_div10') + '/10</th>'
+      + th('sin_le_div10') + 'sin/10</th>' + th('uin_be_div10') + 'be/10</th>'
+      + th('uin3_le_div10') + 'uin3/10</th></tr>';
     for (const m of ms) {
-      html += `<tr><td>${m.timestamp}</td><td><b>${m.val_dec ?? ''}</b></td><td>${m.unit ?? ''}</td><td>${m.reply ?? ''}</td><td>${m.uch ?? ''}</td><td>${m.bcd ?? ''}</td>
+      html += `<tr><td>${m.timestamp}</td><td${durTitle(m.val_dec, m.unit)}><b>${m.val_dec ?? ''}</b></td><td>${m.unit ?? ''}</td><td>${m.reply ?? ''}</td><td>${m.uch ?? ''}</td><td>${m.bcd ?? ''}</td>
       <td>${m.uin_le ?? ''}</td><td>${m.uin_le_div10 ?? ''}</td><td>${m.sin_le_div10 ?? ''}</td><td>${m.uin_be_div10 ?? ''}</td><td>${m.uin3_le_div10 ?? ''}</td></tr>`;
-      // une ligne par sous-element, rattachee a la meme mesure
+      // one row per sub-element, attached to the same measurement
       for (const s of (m._subs || [])) {
         const sv = (s.value === null || s.value === undefined) ? '' :
           (typeof s.value === 'number' ? (s.value % 1 ? s.value.toFixed(2).replace(/0+$/,'').replace(/\.$/,'') : s.value) : s.value);
         const svu = sv !== '' && s.unit ? `${sv} ${s.unit}` : sv;
-        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="7" style="color:#999">sous-valeur de la mesure de ${m.timestamp}</td></tr>`;
+        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="7" style="color:#999">sub-value of the ${m.timestamp} measurement</td></tr>`;
       }
     }
     html += '</table>';
+    // pagination controls (◀ page x/y ▶)
+    html += `<div style="margin-top:4px"><button onclick="dPage(-1)" style="padding:2px 10px" ${dOff === 0 ? 'disabled' : ''}>◀</button>
+      <span> ${dOff + 1}/${pages} </span>
+      <button onclick="dPage(1)" style="padding:2px 10px" ${dOff >= pages - 1 ? 'disabled' : ''}>▶</button></div>`;
     const fl = tryFloat(last.reply);
-    if (fl) html += `<br><b>Essais float IEEE754</b> (payload 4 octets après nn+ign) : LE = ${fl.le} | BE = ${fl.be}
-      ${fl.okLe ? '→ LE plausible (valeur raisonnable)' : ''} ${fl.okBe ? '→ BE plausible' : ''}`;
+    if (fl) html += `<br><b>IEEE754 float trials</b> (4-byte payload after nn+ign): LE = ${fl.le} | BE = ${fl.be}
+      ${fl.okLe ? '→ LE plausible (reasonable value)' : ''} ${fl.okBe ? '→ BE plausible' : ''}`;
     document.getElementById('detail').innerHTML = html;
-  } catch (e) { document.getElementById('detail').textContent = 'ERREUR : ' + e.message; }
+    dRenderChips();   // chips are outside the rebuilt innerHTML cache
 }
 function tryFloat(hex) {
   const h = (hex ?? '').split(/\s+/)[0] || '';
@@ -518,45 +931,82 @@ function tryFloat(hex) {
   return { le: le.toFixed(3), be: be.toFixed(3), okLe: ok(le), okBe: ok(be) };
 }
 
-// ---- Graphe des registres selectionnes ----
+// ---- Chart of the selected registers ----
 async function plotSel() {
   stopPoll();
   const fmt = document.getElementById('fFmt').value;
   const from = document.getElementById('fFrom').value || '';
   const to = document.getElementById('fTo').value || '';
-  if (!sel.size) { document.getElementById('detail').innerHTML = 'Sélectionnez des registres (double-clic sur une ligne).'; return; }
+  if (!sel.size) { document.getElementById('detail').innerHTML = 'Select registers first (double-click a row).'; return; }
   const datasets = [];
+  const enumMerge = {};   // union of the selected registers' enum maps
   try {
     for (const [reg, info] of sel) {
       const meta = (rows.find(r => r.register === reg)) || {};
-      // colonne a tracer : le format choisit, sinon le meilleur format de la ligne,
-      // sinon le meilleur format auto calcule (fonctionne dans les deux vues)
+      // column to plot: the chosen format wins, then the row's best format,
+      // then the computed best auto format (works in both views)
       let col;
       if (fmt !== 'auto' && fmt !== 'reply') col = fmt;
-      else if (meta.has_fmt) col = 'dec';   // valeur decodee positionnelle (gere les octets IGN, ex. c300)
+      else if (meta.has_fmt) col = 'dec';   // positional decoded value (handles IGN bytes, e.g. c300)
       else if (meta.fmt) col = meta.fmt;
       else if (info && info.fmt && info.fmt !== 'auto') col = info.fmt;
       else col = fmtCol('auto', meta);
-      const colLbl = col === 'dec' ? 'décodée' : col;
-      const pts = await api({ view: 'serie', reg, col, from, to });
+      const colLbl = col === 'dec' ? 'decoded' : col;
+      const res = await api({ view: 'serie', reg, col, from, to });
+      // decoded series carry an enum map alongside the points
+      if (col === 'dec' && res && res.enum) Object.assign(enumMerge, res.enum);
+      const pts = Array.isArray(res) ? res : (res && res.pts) || [];
       const data = (pts || []).filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
-        .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y) }))
+        .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y), ts: m.ts, reg }))
         .filter(p => isFinite(p.x) && isFinite(p.y));
       const unit = meta.unit ? ' ' + meta.unit : '';
       if (data.length) datasets.push({ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')' + unit, data, borderWidth: 1.5, pointRadius: 0, tension: .2 });
     }
-  } catch (e) { document.getElementById('detail').textContent = 'ERREUR : ' + e.message; return; }
+  } catch (e) { document.getElementById('detail').textContent = 'ERROR: ' + e.message; return; }
   if (chart) chart.destroy();
   chart = new Chart(document.getElementById('chart'), {
     type: 'line',
     data: { datasets },
-    options: { animation: false, parsing: false, scales: {
-      x: { type: 'time', ticks: { maxRotation: 0 } },
-      y: { beginAtZero: false }
+    options: { animation: false, parsing: false,
+      onClick: chartPoint,   // click a point -> find the measurement
+      plugins: { tooltip: { callbacks: { label: ctx => ttLabel(ctx, enumMerge) } } },
+      scales: {
+      x: xOpts(),
+      y: yOpts(datasets.flatMap(d => d.data), enumMerge)
     }}
   });
-  document.getElementById('detail').innerHTML = `<b>Graphe</b> : ${datasets.map(d => d.label + ' (' + d.data.length + ' pts)').join(', ') || 'aucune donnée'}`;
+  document.getElementById('detail').innerHTML = `<b>Chart</b>: ${datasets.map(d => d.label + ' (' + d.data.length + ' pts)').join(', ') || 'no data'}`;
 }
+
+// ---- Draggable splitters: resize the list / chart / detail panes ----
+// the detail panel keeps its scrollbar: with big CSV definitions the pane
+// can simply be enlarged with the handle instead of scrolling in a tiny box
+(function () {
+  const main = document.getElementById('main');
+  const right = document.getElementById('right');
+  const left = document.getElementById('left');
+  const detail = document.getElementById('detail');
+  let drag = null;
+  document.getElementById('vsplit').addEventListener('pointerdown', e => {
+    drag = { v: true, r: main.getBoundingClientRect() };
+    e.target.setPointerCapture(e.pointerId);
+  });
+  document.getElementById('hsplit').addEventListener('pointerdown', e => {
+    drag = { h: true, r: right.getBoundingClientRect() };
+    e.target.setPointerCapture(e.pointerId);
+  });
+  window.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (drag.v) {   // vertical bar: width of the list pane (20%..80%)
+      const pct = (e.clientX - drag.r.left) / drag.r.width * 100;
+      left.style.width = Math.min(80, Math.max(20, pct)) + '%';
+    } else {        // horizontal bar: height of the detail pane (10%..90%)
+      const pct = (drag.r.bottom - e.clientY) / drag.r.height * 100;
+      detail.style.height = Math.min(90, Math.max(10, pct)) + '%';
+    }
+  });
+  window.addEventListener('pointerup', () => { drag = null; });
+})();
 </script>
 </body>
 </html>

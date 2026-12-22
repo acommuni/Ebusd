@@ -1,7 +1,7 @@
 @echo off
-rem Dump des registres eBUS (Python 3 ; meme comportement que dump_registres.ps1)
-rem Periode par defaut : 90 min. Pour la modifier : dump_registres.bat 240
-rem Options : dump_registres.bat 240 --exclude-errors
+rem eBUS register dump (Python 3; same behavior as dump_registres.ps1)
+rem Default period: 90 min. To change it: dump_registres.bat 240
+rem Options: dump_registres.bat 240 --exclude-errors
 cd /d %~dp0
 set ARGS=
 if not "%~1"=="" set ARGS=--minutes %~1
@@ -9,5 +9,5 @@ if not "%~1"=="" set ARGS=--minutes %~1
 if not "%~2"=="" (set ARGS=%ARGS% %~2 & shift & goto :loop)
 where python >nul 2>nul && (python dump_registres.py %ARGS% & goto :eof)
 where py >nul 2>nul && (py -3 dump_registres.py %ARGS% & goto :eof)
-echo Python 3 est requis. Installez-le depuis https://www.python.org/downloads/ en cochant "Add to PATH".
+echo Python 3 is required. Install it from https://www.python.org/downloads/ checking "Add to PATH".
 pause
