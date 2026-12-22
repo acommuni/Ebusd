@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Visionneuse dump_registres.sqlite</title>
+<script src="/chart.umd.js"></script>
+<script src="/chartjs-adapter-date-fns.bundle.min.js"></script>
+<style>
+  body { font-family: Segoe UI, Arial; margin: 0; display: flex; flex-direction: column; height: 100vh; }
+  #bar { background: #16324f; color: #fff; padding: 8px 14px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  #bar label { display: flex; gap: 4px; align-items: center; font-size: 13px; }
+  #bar input, #bar select { padding: 3px 6px; border-radius: 4px; border: none; }
+  #bar button { padding: 5px 14px; border-radius: 4px; border: none; background: #ff9f1c; font-weight: bold; cursor: pointer; }
+  #main { display: flex; flex: 1; overflow: hidden; }
+  #left { width: 46%; overflow: auto; border-right: 1px solid #ccc; resize: horizontal; min-width: 30%; }
+  .vbtn.active { background: #16324f; color: #fff; border-color: #16324f; }   # vue active
+  #tbl th, #tbl td { white-space: nowrap; }   # colonnes tronquees -> defilement horizontal
+  #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  #chartBox { flex: 1; position: relative; min-height: 240px; padding: 8px; }
+  #detail { height: 40%; overflow: auto; border-top: 2px solid #16324f; padding: 8px; font-family: Consolas; font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border-bottom: 1px solid #e0e0e0; padding: 3px 6px; text-align: left; white-space: nowrap; }
+  th { background: #eef2f7; position: sticky; top: 0; cursor: pointer; }
+  tr.sel { background: #fff3d6; }
+  tr:hover { background: #f2f7ff; }
+  .bouge { color: #b35c00; font-weight: bold; }
+  .inv { color: #2a7d2a; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 8px; background: #d8e4f0; font-size: 11px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #ffe3b3; font-size: 12px; margin: 0 2px; }
+  .chip a { color: #c1121f; text-decoration: none; font-weight: bold; margin-left: 4px; }
+  #status { font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <b>🗄️ Visionneuse eBUS</b>
+  <label>Circuit <select id="fCircuit"><option value="">— tous —</option></select></label>
+  <label>Registres <input id="fReg" placeholder="6847,42d9 ou 4b*" size="16"></label>
+  <label>csv_id <input id="fCsv" list="csvIds" placeholder="flame..." size="10"></label>
+  <datalist id="csvIds"></datalist>
+  <label>Colonne <select id="fCol">
+    <option value="">— indifférent —</option>
+    <option value="csv_id">csv_id</option><option value="enum">enum</option>
+    <option value="reply">reply</option><option value="erreur">erreur</option>
+    <option value="uch">uch</option><option value="bcd">bcd</option>
+    <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
+    <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
+    <option value="uin3_le_div10">uin3_le /10</option>
+  </select></label>
+  <select id="fColFil">
+    <option value="">indifférent</option>
+    <option value="nonvide">non vide</option>
+    <option value="vide">vide</option>
+  </select>
+  <label>Du <input type="datetime-local" id="fFrom"></label>
+  <label>au <input type="datetime-local" id="fTo"></label>
+  <label><input type="checkbox" id="fMoving"> valeurs qui bougent seulement</label>
+  <label><input type="checkbox" id="fSubs" checked> sous-parties</label>
+  <label><input type="checkbox" id="fNoRep"> sans réponse</label>
+  <label>Valeur <input id="fVal" size="7" placeholder="23.5"></label>
+  <select id="fValMode"><option value="tol">± tolérance</option><option value="range">plage min→max</option></select>
+  <input id="fTol" size="5" placeholder="±0.5">
+  <button onclick="fValClear()" title="effacer le filtre valeur">✕</button>
+  <label>🔎 <input id="fProbe" size="6" placeholder="ex 0220" title="registre hexa à interroger directement sur le bus"></label>
+  <button onclick="probeReg()" title="interroger ebusd même sans mesure existante">Interroger</button>
+  <button onclick="toggleFilterForm()">+ Filtre</button>
+  <span id="filterForm" style="display:none">
+    <select id="nfCol">
+      <option value="register">register</option><option value="timestamp">timestamp</option>
+      <option value="csv_id">csv_id</option><option value="enum">enum</option>
+      <option value="reply">reply</option><option value="erreur">erreur</option>
+      <option value="uch">uch</option><option value="bcd">bcd</option>
+      <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
+      <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
+      <option value="uin3_le_div10">uin3_le /10</option>
+    </select>
+    <select id="nfOp">
+      <option value="eq">=</option><option value="ne">≠</option>
+      <option value="contains">contient</option><option value="starts">commence par</option>
+      <option value="lt">inférieur à</option><option value="gt">supérieur à</option>
+      <option value="empty">est vide</option><option value="nonempty">est non vide</option>
+    </select>
+    <input id="nfVal" size="8" placeholder="valeur">
+    <button onclick="addFilter()" title="ajouter le filtre">✓</button>
+  </span>
+  <span id="chips"></span>
+  <label>Format <select id="fFmt">
+    <option value="auto">auto</option>
+    <option value="uch">uch</option><option value="bcd">bcd</option>
+    <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
+    <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
+    <option value="uin3_le_div10">uin3_le /10</option><option value="reply">reply brut</option>
+  </select></label>
+  <button id="vMesures" class="vbtn" onclick="setView('mesures')">Mesures</button>
+  <button id="vRegistres" class="vbtn" onclick="setView('registres')">Registres</button>
+  <button onclick="page(-1)">◀</button><span id="pageInfo">1</span><button onclick="page(1)">▶</button>
+  <button onclick="loadData()">Charger</button>
+  <button onclick="plotSel()">📈 Tracer la sélection</button>
+  <label>🔴 Live <input id="pReg" placeholder="6847" size="6"></label>
+  <select id="pInt"><option value="500">0.5 s</option><option value="1000" selected>1 s</option><option value="5000">5 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select>
+  <button onclick="startPoll()">▶</button>
+  <button onclick="stopPoll()">⏹</button>
+  <span id="status"></span>
+</div>
+<div id="main">
+  <div id="left"><table id="tbl"><thead id="thead"></thead><tbody></tbody></table></div>
+  <div id="right">
+    <div id="chartBox"><canvas id="chart"></canvas></div>
+    <div id="liveBox" style="display:none; padding:6px; background:#fff7e8; border-top:1px solid #ff9f1c">
+      🔴 <b id="liveReg"></b> : <span id="liveVal" style="font-size:1.4em; font-weight:bold">—</span>
+      <span id="liveRaw" style="color:#888; font-family:Consolas"></span>
+      <button onclick="liveClear()" style="float:right">effacer</button>
+    </div>
+    <div id="detail">Cliquez sur un registre pour le détail (formats + essais float IEEE754).</div>
+  </div>
+</div>
+<script>
+let rows = [], sortKey = 'register', sortDir = 1, chart = null;
+let view = 'mesures', pageIdx = 0; const PAGE = 1000;
+
+// ---- Couche donnees : le serveur interroge sqlite et renvoie du JSON ----
+async function api(params) {
+  const p = new URLSearchParams(params);
+  const r = await fetch('/data?' + p.toString());
+  const j = await r.json();
+  if (j && j.error) throw new Error(j.error);
+  return j;
+}
+
+function commonParams() {
+  return {
+    from: document.getElementById('fFrom').value || '',
+    to:   document.getElementById('fTo').value || '',
+    reg:  document.getElementById('fReg').value.trim(),
+    circuit: document.getElementById('fCircuit').value,
+    csv:  document.getElementById('fCsv').value.trim(),
+    col:  document.getElementById('fCol').value,
+    fil:  document.getElementById('fColFil').value,
+    val:  document.getElementById('fVal').value.trim(),
+    tol:  document.getElementById('fTol').value.trim(),
+    mode: document.getElementById('fValMode').value,
+    norep: document.getElementById('fNoRep').checked ? '1' : '',
+    fl:   filters.length ? JSON.stringify(filters) : ''
+  };
+}
+
+// ---- Filtres dynamiques (ajout / suppression) ----
+let filters = [];
+const opLabels = { eq: '=', ne: '≠', contains: 'contient', starts: 'commence par',
+                   lt: '<', gt: '>', empty: 'est vide', nonempty: 'est non vide' };
+function toggleFilterForm() { const f = document.getElementById('filterForm'); f.style.display = f.style.display === 'none' ? 'inline' : 'none'; }
+function addFilter() {
+  const c = document.getElementById('nfCol').value;
+  const o = document.getElementById('nfOp').value;
+  const v = document.getElementById('nfVal').value.trim();
+  if (!c || !o) return;
+  if (o !== 'empty' && o !== 'nonempty' && !v) return;
+  filters.push({ c, o, v });
+  document.getElementById('nfVal').value = '';
+  toggleFilterForm();
+  renderChips();
+  loadData();
+}
+function delFilter(i) { filters.splice(i, 1); renderChips(); loadData(); }
+function renderChips() {
+  document.getElementById('chips').innerHTML = filters.map((f, i) =>
+    `<span class="chip">${f.c} ${opLabels[f.o]}${f.v ? ' ' + f.v : ''}<a href="#" onclick="delFilter(${i});return false">✕</a></span>`).join('');
+}
+
+async function init() {
+  for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres']])
+    document.getElementById(id).classList.toggle('active', view === name);
+  try {
+    const s = await api({ view: 'stats' });
+    if (!s || !s.length || !s[0].n) {
+      document.getElementById('status').textContent = 'Base vide (lancez le dump et attendez le 1er batch).';
+      return;
+    }
+    const st = s[0];
+    document.getElementById('fFrom').value = st.mn.slice(0, 16);   // date de debut par defaut
+    // Pas de date de fin par defaut : toujours voir les dernieres mesures
+    document.getElementById('status').textContent = `  ${st.n} mesures, ${st.mn} → ${st.mx}  (${st.nerr} erreurs)`;
+    loadData();
+    // liste deroulante des circuits (2e colonne du CSV : boiler, dhw, broadcast...)
+    try {
+      const cs = await api({ view: 'circuits' });
+      document.getElementById('fCircuit').innerHTML = '<option value="">— tous —</option>' +
+        (cs || []).map(c => `<option value="${c.circuit}">${c.circuit}</option>`).join('');
+    } catch (e) { /* filtre optionnel */ }
+    // liste deroulante des csv_id connus
+    try {
+      const ids = await api({ view: 'csvids' });
+      document.getElementById('csvIds').innerHTML = (ids || []).map(r => `<option value="${r.csv_id}">`).join('');
+    } catch (e) { /* datalist optionnel */ }
+    setInterval(() => loadData(true), 30000);   // auto-rafraichissement, filtres et page conserves
+    // Entree dans n'importe quel champ de filtre = Charger
+    document.getElementById('fProbe').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); probeReg(); }
+    });
+    document.getElementById('nfVal').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); addFilter(); }
+    });
+    document.querySelectorAll('#bar input, #bar select').forEach(el => {
+      el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); loadData(); } });
+      el.addEventListener('change', () => {
+        if ((el.tagName === 'SELECT' && el.id !== 'fFmt') || el.type === 'checkbox') loadData();
+      });
+    });
+  } catch (e) {
+    document.getElementById('status').textContent = 'ERREUR : ' + e.message;
+    document.getElementById('detail').textContent = 'ERREUR : ' + e.message + ' — vérifiez la console PowerShell du viewer.';
+  }
+}
+window.addEventListener('load', init);
+
+function fmtCol(fmt, r) {
+  const fmts = ['uch','bcd','uin_le_div10','sin_le_div10','uin_be_div10','uin3_le_div10','uin_le'];
+  if (fmt !== 'auto' && fmt !== 'reply') return fmt;
+  let best = 'uch', bd = -1;
+  for (const f of fmts) { const d = r['d_' + f]; if (d > bd) { bd = d; best = f; } }
+  return best;
+}
+
+function fValClear() { document.getElementById('fVal').value = ''; document.getElementById('fTol').value = ''; loadData(); }
+
+function setView(v) {
+  view = v; pageIdx = 0;
+  for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres']])
+    document.getElementById(id).classList.toggle('active', view === name);
+  loadData();
+}
+function page(d) { pageIdx = Math.max(0, pageIdx + d); loadData(true); }
+function loadData(keepPage) {
+  if (!keepPage) pageIdx = 0;
+  if (view === 'mesures') loadMesures(); else loadRegs();
+}
+
+// ---- Vue MESURES ----
+async function loadMesures() {
+  try {
+    const p = { ...commonParams(), view: 'mesures', limit: PAGE, offset: pageIdx * PAGE };
+    const d = await api(p);
+    rows = d.rows || [];
+    // meilleur format par registre (sur la page chargee) : sert au trace de la selection
+    {
+      const fmts = ['uch','bcd','uin_le','uin_le_div10','sin_le_div10','uin_be_div10','uin3_le_div10'];
+      const dist = {};
+      for (const m of rows) {
+        const dd = dist[m.register] = dist[m.register] || {};
+        for (const f of fmts) {
+          const v = m[f];
+          if (v !== null && v !== undefined && v !== '') (dd[f] = dd[f] || new Set()).add(String(v));
+        }
+      }
+      for (const m of rows) {
+        const dd = dist[m.register] || {};
+        let dmax = 0;
+        for (const f of fmts) { m['d_' + f] = (dd[f] || new Set()).size; dmax = Math.max(dmax, m['d_' + f]); }
+        m.dmax = dmax;
+        m.fmt = fmtCol(document.getElementById('fFmt').value, m);
+      }
+    }
+    document.getElementById('thead').innerHTML =
+      '<tr><th>timestamp</th><th>reg</th><th>csv_id</th><th>enum</th><th>valeur</th><th>unité</th><th>reply</th></tr>';
+    const tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
+    const fmt = document.getElementById('fFmt').value;
+    for (const m of rows) {
+      let v = '';
+      if (fmt !== 'auto' && fmt !== 'reply') v = m[fmt] ?? '';
+      else if (m.uin_le_div10 !== null && m.uin_le_div10 !== '' && m.uin_le_div10 !== undefined) v = m.uin_le_div10;
+      else if (m.uch !== null && m.uch !== '' && m.uch !== undefined) v = m.uch;
+      else v = m.bcd ?? '';
+      if (fmt === 'reply') v = m.reply;
+      if (fmt === 'auto' && m.val_dec) v = m.val_dec;   // valeur decodee selon le CSV (enum, /10, ...)
+      const tr = document.createElement('tr');
+      if (sel.has(m.register)) tr.className = 'sel';
+      tr.innerHTML = `<td>${m.timestamp}</td><td><b>${m.register}</b></td><td>${m.csv_id || ''}</td>
+        <td>${m.enum || ''}</td><td>${m.erreur ? '<span style="color:#c1121f">⚠ ' + m.erreur + '</span>' : v}</td><td>${m.unit || ''}</td><td>${m.reply ?? ''}</td>`;
+      tr.onclick = () => detail(m.register);
+      tr.ondblclick = () => { toggleSel(m.register, m.csv_id); };
+      tb.appendChild(tr);
+    }
+    const pages = Math.max(1, Math.ceil(d.tot / PAGE));
+    document.getElementById('pageInfo').textContent = (pageIdx + 1) + '/' + pages;
+    document.getElementById('status').textContent = `  ${d.tot} mesures (page ${(pageIdx+1)}/${pages})`;
+  } catch (e) { document.getElementById('status').textContent = 'ERREUR : ' + e.message; }
+}
+
+// ---- Vue REGISTRES ----
+async function loadRegs() {
+  try {
+    const p = { ...commonParams(), view: 'registres' };
+    rows = await api(p) || [];
+    const dcols = ['d_uch','d_bcd','d_uin_le','d_uin_le_div10','d_sin_le_div10','d_uin_be_div10','d_uin3_le_div10'];
+    rows.forEach(r => {
+      r.dmax = Math.max(...dcols.map(c => r[c] || 0));
+      r.fmt = fmtCol(document.getElementById('fFmt').value, r);
+    });
+    if (document.getElementById('fMoving').checked) rows = rows.filter(r => r.dmax > 1);
+    renderRegs();
+    document.getElementById('status').textContent = `  ${rows.length} registres`;
+  } catch (e) { document.getElementById('status').textContent = 'ERREUR : ' + e.message; }
+}
+
+function renderRegs() {
+  document.getElementById('thead').innerHTML =
+    '<tr><th onclick="sort(\'register\')">reg</th><th onclick="sort(\'csv_id\')">csv_id</th>' +
+    '<th onclick="sort(\'last\')">dernière mesure</th>' +
+    '<th onclick="sort(\'n\')">n</th><th onclick="sort(\'dmax\')">varie</th>' +
+    '<th onclick="sort(\'last_raw\')">valeur brute</th>' +
+    '<th onclick="sort(\'last_val\')">dernière valeur</th>' +
+    '<th>unité</th><th onclick="sort(\'fmt_used\')">format</th></tr>';
+  const tb = document.querySelector('#tbl tbody'); tb.innerHTML = '';
+  // tri : on trie les lignes principales, les sous-parties suivent leur parent
+  const showSubs = document.getElementById('fSubs').checked;
+  const mains = rows.filter(r => !r.sub);
+  const subsOf = {};
+  for (const r of rows) if (r.sub) (subsOf[r.parent] = subsOf[r.parent] || []).push(r);
+  mains.sort((a,b) => (a[sortKey] > b[sortKey] ? sortDir : -sortDir));
+  const ordered = [];
+  for (const r of mains) {
+    ordered.push(r);
+    if (showSubs) for (const s of (subsOf[r.register] || [])) ordered.push(s);
+  }
+  for (const r of ordered) {
+    const tr = document.createElement('tr');
+    if (sel.has(r.register)) tr.className = 'sel';
+    tr.innerHTML = `<td><b>${r.register}</b></td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
+      <td class="${r.dmax > 1 ? 'bouge' : 'inv'}">${r.dmax > 1 ? 'bouge ('+r.dmax+')' : 'invariant'}</td>
+      <td style="color:#888">${r.last_raw ?? ''}</td><td><b>${r.last_val ?? ''}</b></td><td>${r.unit ?? ''}</td><td>${r.fmt_used || r.fmt || ''}</td>`;
+    tr.onclick = () => detail(r.register);
+    tr.ondblclick = () => { toggleSel(r.register, r.csv_id); };
+    tb.appendChild(tr);
+  }
+}
+function sort(k) { if (sortKey === k) sortDir = -sortDir; else sortKey = k; renderRegs(); }
+
+const sel = new Map();  // register -> {csv_id, fmt}
+
+// ---- Polling live d'un registre via /poll (ebusd direct) ----
+let pollTimer = null, liveChart = null, liveData = null, pollReg = '';
+function decodeReply(hex) {
+  const h = (hex.split(/\s+/)[0] || '');
+  const o = { nn:'', ign:'', uch:'', bcd:'', uin_le:'', uin_le_div10:'', sin_le_div10:'' };
+  if (!/^[0-9a-f]+$/.test(h) || h.length < 4) return o;
+  const b = []; for (let i = 0; i < h.length; i += 2) b.push(parseInt(h.substr(i,2),16));
+  o.nn = b[0]; if (b.length < b[0] + 1) return o;
+  if (b[0] < 1) return o;
+  o.ign = b[1];
+  const d = b.slice(1, b[0] + 1);
+  if (d.length >= 1) { o.uch = d[0]; }
+  if (d.length >= 3) {
+    const u = d[1] + d[2] * 256;
+    o.uin_le = u; o.uin_le_div10 = (u / 10).toString();
+    const s = u > 32767 ? u - 65536 : u;
+    o.sin_le_div10 = (s / 10).toString();
+  }
+  if (d.length >= 2 && d.every(x => (x >> 4) <= 9 && (x & 15) <= 9)) o.bcd = parseInt(d.map(x => x.toString().padStart(2,'0')).join(''));
+  return o;
+}
+async function pollOnce() {
+  try {
+    const txt = await (await fetch('/poll?reg=' + pollReg)).text();
+    const d = decodeReply(txt);
+    let v = d.uin_le_div10 || d.uch || d.bcd || '?';
+    document.getElementById('liveVal').textContent = v;
+    document.getElementById('liveRaw').textContent = '  (' + txt + ')';
+    const now = new Date();
+    liveData.push({ x: now, y: parseFloat(v) });
+    if (liveData.length > 2000) liveData.shift();
+    if (liveChart) liveChart.update('none');
+  } catch (e) { document.getElementById('liveVal').textContent = 'ERR'; }
+}
+function startPoll() {
+  stopPoll();
+  pollReg = document.getElementById('pReg').value.trim().toLowerCase();
+  if (!/^[0-9a-f]{4}$/.test(pollReg)) { document.getElementById('detail').textContent = 'Registre live invalide (4 chiffres hex).'; return; }
+  document.getElementById('liveBox').style.display = 'block';
+  document.getElementById('liveReg').textContent = '0x' + pollReg;
+  liveData = [];
+  if (liveChart) liveChart.destroy();
+  liveChart = new Chart(document.getElementById('chart'), {
+    type: 'line',
+    data: { datasets: [{ label: 'LIVE ' + pollReg, data: liveData, borderWidth: 2, pointRadius: 0, tension: .2, borderColor: '#d62828' }] },
+    options: { animation: false, parsing: false, scales: { x: { type: 'time' }, y: { beginAtZero: false } } }
+  });
+  pollOnce();
+  pollTimer = setInterval(pollOnce, parseInt(document.getElementById('pInt').value));
+}
+function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+function liveClear() { if (liveData) liveData.length = 0; if (liveChart) liveChart.update('none'); }
+function toggleSel(reg, csv) {
+  if (sel.has(reg)) sel.delete(reg); else sel.set(reg, {csv: csv || '', fmt: 'auto'});
+  if (view === 'registres') renderRegs(); else loadData(true);
+}
+
+// ---- Lecture immediate du registre sur le bus ebusd ----
+async function queryBus(reg) {
+  try {
+    document.getElementById('detail').innerHTML = '⏳ Interrogation du registre ' + reg + ' sur le bus...';
+    const r = await api({ view: 'read', reg });
+    if (r.resp && r.resp.startsWith('ERR')) {
+      document.getElementById('detail').innerHTML =
+        `<b>Registre ${reg}</b> — <span style="color:#c1121f">⚠ pas de réponse : ${r.resp}</span>`;
+      return;
+    }
+    let out = ` → <b>${r.resp}</b>` + (r.inserted ? ' <span style="color:#2a7d2a">✓ ajoutée à l\'historique</span>' : '');
+    const vals = (r.fields || []).filter(f => f.value !== null && f.value !== undefined && f.value !== '');
+    if (vals.length) out += '  ' + vals.map((f, i) => `${f.name || '(Anonyme ' + i + ')'} = <b>${f.value}</b>${f.unit ? ' ' + f.unit : ''}`).join(', ');
+    // rafraichit le detail (l'historique contient maintenant la nouvelle mesure), puis re-affiche le resultat
+    await detail(reg);
+    const el = document.getElementById('busResult');
+    if (el) el.innerHTML = out;
+    else document.getElementById('detail').innerHTML = `<b>Registre ${reg}</b> ${out}`;
+  } catch (e) { document.getElementById('detail').innerHTML = 'ERREUR : ' + e.message; }
+}
+// Interrogation directe d'un registre quelconque (aucune mesure preexistante requise)
+async function probeReg() {
+  const reg = document.getElementById('fProbe').value.trim().toLowerCase();
+  if (!/^[0-9a-f]{4}$/.test(reg)) {
+    document.getElementById('detail').innerHTML = 'Registre invalide : 4 chiffres hexadécimaux attendus (ex. 0220).';
+    return;
+  }
+  await queryBus(reg);
+}
+
+// Trace un seul registre depuis le bouton du detail
+async function plotOne(reg) {
+  stopPoll();
+  const fmt = document.getElementById('fFmt').value;
+  const from = document.getElementById('fFrom').value || '';
+  const to = document.getElementById('fTo').value || '';
+  const meta = (rows.find(r => r.register === reg)) || {};
+  let col;
+  if (fmt !== 'auto' && fmt !== 'reply') col = fmt;
+  else if (meta.has_fmt) col = 'dec';   // valeur decodee positionnelle (gere les octets IGN, ex. c300)
+  else if (meta.fmt) col = meta.fmt;
+  else col = fmtCol('auto', meta);
+  const colLbl = col === 'dec' ? 'décodée' : col;
+  const detailEl = document.getElementById('detail');
+  const saved = detailEl.innerHTML;
+  try {
+    const pts = await api({ view: 'serie', reg, col, from, to });
+    const data = (pts || []).filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
+      .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y) }))
+      .filter(p => isFinite(p.x) && isFinite(p.y));
+    if (chart) chart.destroy();
+    chart = new Chart(document.getElementById('chart'), {
+      type: 'line',
+      data: { datasets: [{ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')' + (meta.unit ? ' ' + meta.unit : ''),
+                           data, borderWidth: 1.5, pointRadius: 0, tension: .2 }] },
+      options: { animation: false, parsing: false, scales: {
+        x: { type: 'time', ticks: { maxRotation: 0 } },
+        y: { beginAtZero: false }
+      }}
+    });
+    detailEl.innerHTML = `<b>Graphe</b> : ${reg} (${col}) — ${data.length} points`
+      + (data.length ? ' <button onclick="detail(\'' + reg + '\')" style="padding:2px 10px">↩ Revenir au détail</button>' : ' (aucune donnée)');
+  } catch (e) {
+    detailEl.innerHTML = 'ERREUR : ' + e.message + ' <button onclick="detail(\'' + reg + '\')" style="padding:2px 10px">↩ Revenir au détail</button>';
+  }
+}
+
+// ---- Detail d'un registre (20 dernieres mesures) ----
+async function detail(reg) {
+  try {
+    const d = await api({ view: 'detail', reg });
+    const ms = d.rows || [];
+    if (!ms.length) return;
+    const last = ms[0];
+    let html = `<b>Registre ${reg}</b> ${last.csv_id ? '<span class="tag">'+last.csv_id+'</span>' : ''} — <b>${d.n} mesures au total</b>, 20 dernières affichées
+      <button onclick="queryBus('${reg}')" style="padding:2px 10px">📡 Interroger ebusd</button>
+      <button onclick="plotOne('${reg}')" style="padding:2px 10px" title="tracer ce registre sur le graphe">📈 Tracer</button>
+      <span id="busResult" style="font-family:Consolas"></span><br>`;
+    // Definitions des champs du CSV de config, avec valeur et unite par champ
+    if (d.fields && d.fields.length) {
+      html += '<table><tr><th>champ</th><th>type</th><th>diviseur</th><th>valeur décodée</th><th>unité</th></tr>';
+      d.fields.forEach((f, i) => {
+        if (f.name && f.name.startsWith('_')) return;   // champs de liaison : non affiches
+        const v = (f.value === null || f.value === undefined) ? '' :
+          (typeof f.value === 'number' ? (f.value % 1 ? f.value.toFixed(2).replace(/0+$/,'').replace(/\.$/,'') : f.value) : f.value);
+        const libelle = f.name || `(Anonyme ${i})`;
+        const valUnit = v !== '' && f.unit ? `${v} ${f.unit}` : v;
+        const typ = (f.typ || '') + (f.vals ? ` (${f.vals})` : '');
+        html += `<tr><td><b>${libelle}</b></td><td>${typ}</td><td>${f.div && f.div !== 1 ? f.div : ''}</td><td><b>${valUnit}</b></td><td>${f.unit || ''}</td></tr>`;
+      });
+      html += '</table><br>';
+    }
+    html += '<table><tr><th>timestamp</th><th>valeur décodée</th><th>unité</th><th>reply</th><th>uch</th><th>bcd</th><th>uin_le</th><th>/10</th><th>sin/10</th><th>be/10</th><th>uin3/10</th></tr>';
+    for (const m of ms) {
+      html += `<tr><td>${m.timestamp}</td><td><b>${m.val_dec ?? ''}</b></td><td>${m.unit ?? ''}</td><td>${m.reply ?? ''}</td><td>${m.uch ?? ''}</td><td>${m.bcd ?? ''}</td>
+      <td>${m.uin_le ?? ''}</td><td>${m.uin_le_div10 ?? ''}</td><td>${m.sin_le_div10 ?? ''}</td><td>${m.uin_be_div10 ?? ''}</td><td>${m.uin3_le_div10 ?? ''}</td></tr>`;
+      // une ligne par sous-element, rattachee a la meme mesure
+      for (const s of (m._subs || [])) {
+        const sv = (s.value === null || s.value === undefined) ? '' :
+          (typeof s.value === 'number' ? (s.value % 1 ? s.value.toFixed(2).replace(/0+$/,'').replace(/\.$/,'') : s.value) : s.value);
+        const svu = sv !== '' && s.unit ? `${sv} ${s.unit}` : sv;
+        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="7" style="color:#999">sous-valeur de la mesure de ${m.timestamp}</td></tr>`;
+      }
+    }
+    html += '</table>';
+    const fl = tryFloat(last.reply);
+    if (fl) html += `<br><b>Essais float IEEE754</b> (payload 4 octets après nn+ign) : LE = ${fl.le} | BE = ${fl.be}
+      ${fl.okLe ? '→ LE plausible (valeur raisonnable)' : ''} ${fl.okBe ? '→ BE plausible' : ''}`;
+    document.getElementById('detail').innerHTML = html;
+  } catch (e) { document.getElementById('detail').textContent = 'ERREUR : ' + e.message; }
+}
+function tryFloat(hex) {
+  const h = (hex ?? '').split(/\s+/)[0] || '';
+  if (!/^[0-9a-f]+$/.test(h) || h.length < 16 || (h.length % 4)) return null;
+  const b = [];
+  for (let i = 2; i < h.length; i += 2) b.push(parseInt(h.substr(i,2),16));
+  const payload = b.slice(2);
+  if (payload.length < 4) return null;
+  const be = new DataView(new Uint8Array(payload.slice(0,4)).buffer).getFloat32(0);
+  const le = new DataView(new Uint8Array(payload.slice(0,4).reverse()).buffer).getFloat32(0);
+  const ok = v => isFinite(v) && Math.abs(v) > 0.001 && Math.abs(v) < 1e6;
+  return { le: le.toFixed(3), be: be.toFixed(3), okLe: ok(le), okBe: ok(be) };
+}
+
+// ---- Graphe des registres selectionnes ----
+async function plotSel() {
+  stopPoll();
+  const fmt = document.getElementById('fFmt').value;
+  const from = document.getElementById('fFrom').value || '';
+  const to = document.getElementById('fTo').value || '';
+  if (!sel.size) { document.getElementById('detail').innerHTML = 'Sélectionnez des registres (double-clic sur une ligne).'; return; }
+  const datasets = [];
+  try {
+    for (const [reg, info] of sel) {
+      const meta = (rows.find(r => r.register === reg)) || {};
+      // colonne a tracer : le format choisit, sinon le meilleur format de la ligne,
+      // sinon le meilleur format auto calcule (fonctionne dans les deux vues)
+      let col;
+      if (fmt !== 'auto' && fmt !== 'reply') col = fmt;
+      else if (meta.has_fmt) col = 'dec';   // valeur decodee positionnelle (gere les octets IGN, ex. c300)
+      else if (meta.fmt) col = meta.fmt;
+      else if (info && info.fmt && info.fmt !== 'auto') col = info.fmt;
+      else col = fmtCol('auto', meta);
+      const colLbl = col === 'dec' ? 'décodée' : col;
+      const pts = await api({ view: 'serie', reg, col, from, to });
+      const data = (pts || []).filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
+        .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y) }))
+        .filter(p => isFinite(p.x) && isFinite(p.y));
+      const unit = meta.unit ? ' ' + meta.unit : '';
+      if (data.length) datasets.push({ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')' + unit, data, borderWidth: 1.5, pointRadius: 0, tension: .2 });
+    }
+  } catch (e) { document.getElementById('detail').textContent = 'ERREUR : ' + e.message; return; }
+  if (chart) chart.destroy();
+  chart = new Chart(document.getElementById('chart'), {
+    type: 'line',
+    data: { datasets },
+    options: { animation: false, parsing: false, scales: {
+      x: { type: 'time', ticks: { maxRotation: 0 } },
+      y: { beginAtZero: false }
+    }}
+  });
+  document.getElementById('detail').innerHTML = `<b>Graphe</b> : ${datasets.map(d => d.label + ' (' + d.data.length + ' pts)').join(', ') || 'aucune donnée'}`;
+}
+</script>
+</body>
+</html>

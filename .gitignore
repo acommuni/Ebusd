@@ -1,0 +1,21 @@
+# Donnees volumineuses generees (base et dumps)
+data/dump_registres.sqlite
+data/dump_registres.sqlite-wal
+data/dump_registres.sqlite-shm
+logs/
+data/dump_registres_*.csv
+data/dump_erreurs_*.csv
+
+# Listes de registres vivants : garder (historique de decouverte)
+!data/sweep.csv
+!data/resweep.csv
+!data/sweep_old.csv
+
+# Divers
+__pycache__/
+*.pyc
+/archive
+mira_master_20260307/mira_c_green - Copie.csv
+/mira_master_20260307/archive
+ebusd.conf.yaml
+/data
