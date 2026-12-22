@@ -1,4 +1,4 @@
-# Ebusd: eBUS Register Audit (Vaillant/Mira boiler)
+# Ebusd: eBUS Register Audit (Chaffoteaux Serelia Green boiler)
 
 Tools to discover the eBUS registers of a boiler through [ebusd](https://github.com/john30/ebusd),
 massive multi-format dumping to SQLite/CSV, and a local web viewer for analysis.
@@ -29,10 +29,10 @@ ebusd (IP:port) ──► dump_registres.bat (Python) ──► data\dump_regist
 ## Background
 
 **eBUS** is the 2-wire serial protocol used by many heating appliances
-(Vaillant, Ariston, ...) to link the boiler to thermostats and zone/solar
+(Vaillant, Ariston/Chaffoteaux, ...) to link the boiler to thermostats and zone/solar
 controllers: 9600 baud, master/slave, register-oriented reads.
 
-This project targets an **Ariston Mira C Green** gas boiler. Its register
+This project targets a **Chaffoteaux Serelia Green** gas boiler. Its register
 map is only partly documented, so the goal is to *audit* the bus: read
 every address, decode each answer in every plausible format, and store
 all decodings in SQLite so the correct interpretation can be decided
@@ -48,7 +48,8 @@ Vocabulary used throughout this README:
 - **register**: a 4 hex-digit address readable on the bus (e.g. `6847`
   the flame power, `7647` the outside temperature);
 - **csv_id**: the human name of a register, given by the ebusd CSV
-  definitions (`mira_master_20260307/mira_c_green_custom.csv`). A
+  definitions (`mira_master_20260307/mira_c_green_custom.csv`, derived
+  from Yard's Mira C Green work and adapted to the Serelia Green). A
   register without csv_id is an address discovered by the audit that has
   no definition yet;
 - **audit ranges**: address ranges swept entirely by the full dump to
@@ -437,3 +438,20 @@ not a single line of code was written by hand. Specification, the Python
 package (dump, decoding, viewer server), the whole web UI (Hunt mode
 included) and this documentation are entirely AI-written, iterated on
 with the assistant through specification, review and testing.
+
+Credits also go to:
+
+- **Yard ([ysard](https://github.com/ysard))**, for his
+  [Chaffoteaux/BridgeNet ebusd
+  configurations](https://github.com/ysard/ebusd_configuration_chaffoteaux_bridgenet),
+  his extensive work and register review on the Mira C Green, and his
+  validation methodology, on which the Serelia Green definitions of this
+  project are based;
+- **[wrongisthenewright](https://github.com/wrongisthenewright)**, for
+  his [Ariston/BridgeNet ebusd
+  configurations](https://github.com/wrongisthenewright/ebusd-configuration-ariston-bridgenet),
+  the main source of the register definitions used here;
+- **[John (john30)](https://github.com/john30), author of
+  [ebusd](https://github.com/john30/ebusd)**, and all the project's
+  contributors, for the daemon, its CSV registry format and the
+  documentation that makes such an audit possible.
