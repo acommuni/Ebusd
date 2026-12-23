@@ -5,6 +5,7 @@
 - CFG_FIELDS[register]: ALL CSV fields [{name, part, typ, div, unit, col, enum}...]
 - CFG_NAME[register]:   circuit.name (csv_id, like the dump)
 - CFG_TPL[template]:    (base column, {value: label}, base type)
+- CFG_LINES[register]:  first active source CSV row, kept for exact restitution
 Loaded by load_all() at viewer/dump startup (nothing is read at import).
 """
 import re
@@ -16,6 +17,9 @@ CFG_FMT = {}
 CFG_FIELDS = {}
 CFG_NAME = {}
 CFG_TPL = {}
+CFG_LINES = {}
+# Textual ebusd fields are decoded positionally; they have no raw SQL column.
+TEXT_TYPES = {"HEX", "HDA", "HTM", "VTM", "TTM"}
 # ebusd units -> displayable symbol (normalized at parsing, reused everywhere)
 UNIT_MAP = {"pct": "%", "percent": "%", "degree": "°C", "seconds": "s", "minutes": "min",
             "hours": "h", "kwh": "kWh", "wh": "Wh", "kw": "kW", "w": "W", "bar": "bar",
@@ -29,8 +33,9 @@ def unit_disp(u):
     return UNIT_MAP.get(u.lower(), u)
 
 
-def load_templates():
+def load_templates(target=None):
     """_templates.csv file: name, type, values "0=off;1=on"."""
+    templates = CFG_TPL if target is None else target
     try:
         with open(config.CFG_TPLF, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -52,16 +57,23 @@ def load_templates():
                         except ValueError:
                             m[k] = v.strip()
                 if m:
-                    CFG_TPL[name] = (col, m, typ)   # (base column, {value: label}, base type)
-        if CFG_TPL:
-            log(f"Templates loaded: {len(CFG_TPL)} ({', '.join(sorted(CFG_TPL)[:8])}...)")
+                    templates[name] = (col, m, typ)   # (base column, {value: label}, base type)
+        if templates:
+            log(f"Templates loaded: {len(templates)} ({', '.join(sorted(templates)[:8])}...)")
     except OSError as e:
         log(f"WARNING: templates file unreadable ({config.CFG_TPLF}): {e}")
+        return False
+    return True
 
 
-def load_cfg_formats():
+def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, lines=None):
     """Config CSV (register in column 7, fields in blocks of 6 columns)."""
-    rx_id = re.compile(r"^[0-9a-f]{4}$")
+    templates = CFG_TPL if templates is None else templates
+    formats = CFG_FMT if formats is None else formats
+    fields_by_reg = CFG_FIELDS if field_map is None else field_map
+    names = CFG_NAME if names is None else names
+    lines = CFG_LINES if lines is None else lines
+    rx_id = config.RX_ID
     rx_typ = re.compile(r"^([A-Z][A-Z0-9]*)(:\d+)?$")
     rx_inline_enum = re.compile(r"^(\d+=[^;=]+)(;\d+=[^;=]+)*;?$")   # 0=off;1=on (inline values)
     type_map = {"UCH": "uch", "BCD": "bcd", "IGN": "uch"}
@@ -74,10 +86,11 @@ def load_cfg_formats():
                 if len(c) <= 8 or not rx_id.match(c[7] or ""):
                     continue
                 reg = c[7]
-                if reg not in CFG_NAME and len(c) > 2 and (c[1] or c[2]):
-                    CFG_NAME[reg] = (c[1] or "") + "." + (c[2] or "")
-                if reg in CFG_FIELDS:
+                if reg not in names and len(c) > 2 and (c[1] or c[2]):
+                    names[reg] = (c[1] or "") + "." + (c[2] or "")
+                if reg in fields_by_reg:
                     continue
+                lines[reg] = line.rstrip("\r\n")  # first active definition wins
                 # fields: blocks of 6 columns (name, part, type, divider, unit, comment) starting at column 8
                 fields, fallback = [], None
                 for k in range(8, len(c) - 4, 6):
@@ -115,35 +128,55 @@ def load_cfg_formats():
                             fld["col"] = "sin_le"
                         elif base in ("UCH", "BCD", "SCH", "D1B", "D1C", "PIN"):
                             fld["col"] = type_map.get(base, "uch" if base != "BCD" and base != "PIN" else "bcd")
+                        elif base in TEXT_TYPES:
+                            fld["col"] = "dec"  # positional text value, not a raw SQL column
                         # IGN = ignored data: no value, never displayed
                     else:
                         # templates (onoff, boiler_status...) possibly separated by ;
                         for p2 in [t for t in typ.split(";") if t.strip()]:
-                            if p2 in CFG_TPL:
-                                col, tplmap, _tt = CFG_TPL[p2]
+                            if p2 in templates:
+                                col, tplmap, _tt = templates[p2]
                                 fld["col"], fld["enum"] = col, tplmap
                                 break
                     fields.append(fld)
                     fld["idx"] = len(fields) - 1
                     # main displayable field: first value field, else template, else IGN
-                    if reg not in CFG_FMT:
+                    if reg not in formats:
                         if fld["col"] and fld["enum"]:
-                            CFG_FMT[reg] = fld
-                        elif fld["col"] in ("uch", "bcd", "uin_le", "sin_le") and m and m.group(1) != "IGN":
-                            CFG_FMT[reg] = fld
-                CFG_FIELDS[reg] = fields
-                if reg not in CFG_FMT and fallback:
-                    CFG_FMT[reg] = fallback
+                            formats[reg] = fld
+                        elif (fld["col"] in ("uch", "bcd", "uin_le", "sin_le", "dec")
+                              and m and m.group(1) != "IGN"):
+                            formats[reg] = fld
+                fields_by_reg[reg] = fields
+                if reg not in formats and fallback:
+                    formats[reg] = fallback
     except OSError as e:
         log(f"WARNING: config CSV unreadable ({config.CFG_CSV}): {e}")
-        return
-    if CFG_FMT:
+        return False
+    if formats:
         log(f"Config CSV: {config.CFG_CSV}")
-        n_enum = sum(1 for v in CFG_FMT.values() if v["enum"])
-        log(f"Formats loaded: {len(CFG_FMT)} registers, {n_enum} with template labels")
+        n_enum = sum(1 for v in formats.values() if v["enum"])
+        log(f"Formats loaded: {len(formats)} registers, {n_enum} with template labels")
+    return True
 
 
 def load_all():
-    """Loads templates then formats (templates are referenced by field types)."""
-    load_templates()
-    load_cfg_formats()
+    """Loads fresh templates then formats, and swaps them in only on success.
+
+    Returns False when a file cannot be read, keeping the previous configuration
+    available to the viewer. Templates are referenced by field types, so both
+    files are parsed into temporary dictionaries before any global is replaced.
+    """
+    global CFG_FMT, CFG_FIELDS, CFG_NAME, CFG_TPL, CFG_LINES
+    templates = {}
+    if not load_templates(templates):
+        return False
+    formats, field_map, names, lines = {}, {}, {}, {}
+    if not load_cfg_formats(templates, formats, field_map, names, lines):
+        return False
+    CFG_FMT = formats
+    CFG_FIELDS = field_map
+    CFG_NAME = names
+    CFG_TPL = templates
+    CFG_LINES = lines
+    return True

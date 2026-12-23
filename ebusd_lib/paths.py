@@ -4,9 +4,11 @@ import os
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(BASE, "data", "dump_registres.sqlite")
+BACKUPDIR = os.path.join(BASE, "data", "backup")
 LOGDIR = os.path.join(BASE, "logs")
 LOGFILE = os.path.join(LOGDIR, "viewer.log")
 HTML = os.path.join(BASE, "viewer", "index.html")
+HUNT_JS = os.path.join(BASE, "viewer", "hunt_advanced.js")
 ASSETS = os.path.join(BASE, "viewer_assets")
 
 

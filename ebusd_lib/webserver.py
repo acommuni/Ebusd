@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import config, csvconfig, dbstore, ebusd, views
 from .logutil import log
-from .paths import ASSETS, DB, HTML, clean_pycache
+from .paths import ASSETS, DB, HTML, HUNT_JS, clean_pycache
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -65,6 +65,8 @@ class Handler(BaseHTTPRequestHandler):
             elif route == "/chartjs-adapter-date-fns.bundle.min.js":
                 self.send_file(os.path.join(ASSETS, "chartjs-adapter-date-fns.bundle.min.js"),
                                "application/javascript")
+            elif route == "/hunt_advanced.js":
+                self.send_file(HUNT_JS, "application/javascript; charset=utf-8")
             elif route == "/poll":
                 resp = ebusd.read_reg(q.get("reg", ""))
                 if not resp.startswith("ERR"):

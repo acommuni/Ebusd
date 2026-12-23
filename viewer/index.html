@@ -26,17 +26,27 @@
   #vsplit:hover, #hsplit:hover { background: #ff9f1c; }
   .vbtn.active { background: #16324f; color: #fff; border-color: #16324f; }   /* active view */
   #tbl th, #tbl td { white-space: nowrap; }   /* truncated columns -> horizontal scroll */
-  #tbl td.wrap { white-space: normal; min-width: 320px; max-width: 2340px; overflow-wrap: anywhere; }   /* long format values -> wrap (3x), min-width keeps the format column readable */
+  #tbl td.wrap { white-space: normal; width: 220px; min-width: 220px; max-width: 220px; overflow-wrap: anywhere; }   /* same fixed format width in Registers and Hunt */
+  .huntFmtControl { display: flex; align-items: center; gap: 5px; }
+  .huntFmtSel { width: 125px; min-width: 0; padding: 1px 2px; font-size: 10px; }
+  .huntFmtActual { color: #17653a; font-size: 10px; font-weight: bold; overflow-wrap: anywhere; min-width: 0; flex: 1; }
   /* collapsed filter row: overlays the table, never widens the columns */
   #tbl tr.fltrow th { padding: 0; height: 20px; position: sticky; top: 24px; z-index: 5; }   /* stays visible under the titles when scrolling */
   #tbl thead tr:first-child th { z-index: 6; }   /* title row above the filter row */
   #tbl tr.fltrow .fltOv { position: absolute; top: 1px; left: 2px; z-index: 5; white-space: nowrap; background: #fff; }
   #tbl tr.fltrow .fltOv:focus-within, #tbl tr.fltrow .fltOv:hover { z-index: 20; }
   .deadbdg { background: #8a94a0; color: #fff; font-size: 9px; padding: 0 3px; border-radius: 3px; vertical-align: middle; }
+  #tbl .huntAction, #tbl .huntSelect, #tbl .huntGraph { width: 24px; min-width: 24px; max-width: 24px; text-align: center; padding: 1px 2px; }
+  .huntSelectBox { width: 12px; height: 12px; margin: 0; cursor: pointer; vertical-align: middle; }
+  .huntGraphBtn, .huntRemoveBtn { width: 19px; height: 19px; padding: 0; border-radius: 3px; background: #fff; cursor: pointer; font-size: 10px; line-height: 15px; vertical-align: middle; }
+  .huntGraphBtn { border: 1px solid #b8c4ce; filter: grayscale(1); opacity: .45; }
+  .huntGraphBtn.on { filter: none; opacity: 1; border-color: #2a9d3f; background: #eefaf0; }
+  .huntRemoveBtn { border: 1px solid #d7a3a3; color: #c1121f; font-weight: bold; }
+  .huntRemoveBtn:hover { background: #c1121f; color: #fff; }
   /* sub-counters (fields of an encompassing telegram): gray italic, indented;
      the parent register stays bold */
   .subrow td { color: #8a94a0; font-style: italic; }
-  .subrow td:first-child, .subrow td:nth-child(2) { padding-left: 18px; }
+  .subrow td.regCell { padding-left: 18px; }
   #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
   #chartBox { flex: 1; position: relative; min-height: 240px; padding: 8px; }
   #detail { height: 40%; overflow: auto; border-top: 2px solid #16324f; padding: 8px; font-family: Consolas; font-size: 12px; }
@@ -51,6 +61,57 @@
   .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #ffe3b3; font-size: 12px; margin: 0 2px; }
   .chip a { color: #c1121f; text-decoration: none; font-weight: bold; margin-left: 4px; }
   #status { font-size: 12px; }
+  /* advanced event hunt: dedicated scrollable workspace in the right pane */
+  #haBox { flex: 1; min-height: 0; overflow: auto; padding: 10px; background: #f7fafc; border-top: 2px solid #7b2cbf; }
+  #haBox h4 { margin: 2px 0 6px; color: #16324f; }
+  #haBox input, #haBox select, #haBox button { padding: 3px 6px; margin: 2px; }
+  #haBox input { max-width: 100%; }
+  .haGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 8px; align-items: start; }
+  .haCard { background: #fff; border: 1px solid #d8e0e8; border-radius: 5px; padding: 7px; min-width: 0; }
+  .haWide { grid-column: 1 / -1; }
+  .haRow { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+  .haWrap { flex-wrap: wrap; gap: 8px; }
+  .haWrapCell { white-space: normal; overflow-wrap: anywhere; min-width: 160px; }
+  .haHelp, .haMuted { color: #5c6b78; font-size: 12px; }
+  #haMessage { padding: 5px 0; font-weight: bold; }
+  .haWarnings { color: #8a5a00; background: #fff7e8; padding: 3px 6px; }
+  .haLog { max-height: 180px; overflow: auto; white-space: pre-wrap; background: #102a43; color: #d9e2ec; padding: 6px; font-size: 11px; }
+  .haIdentification { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px; margin: 4px 0; }
+  .haIdCard { background: #fff; border: 1px solid #d8e0e8; border-radius: 4px; padding: 6px; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+  .haIdCard h5 { margin: 0 0 4px; color: #16324f; font-size: 12px; }
+  .haConfig { white-space: pre-wrap; overflow-wrap: anywhere; background: #102a43; color: #d9e2ec; padding: 5px; font-size: 10px; max-height: 130px; overflow: auto; }
+  .haConfigWarning { color: #8a5a00; margin: 4px 0; }
+  .ha-draft, .ha-alternative { background: #fff0c2; color: #8a5a00; }
+  .ha-existing { background: #d9f2e2; color: #18794e; }
+  .haEvidence { white-space: normal; font-size: 11px; background: #f4f7fa; padding: 4px; }
+  .haEvidence li { margin: 3px 0; }
+  .haStatus { padding: 1px 5px; border-radius: 8px; background: #e4e7eb; font-size: 11px; }
+  .ha-confirmed { background: #d9f2e2; color: #18794e; }
+  .ha-rejected { background: #fde2e2; color: #c1121f; }
+  .haActions { white-space: nowrap; }
+  .haActions button { font-size: 11px; padding: 2px 4px; }
+  .haChartWrap { margin-top: 10px; background: #fff; border: 1px solid #d8e0e8; padding: 6px; }
+  .haChartCanvas { position: relative; height: 320px; }
+  /* per-chart time zoom controls (wheel and drag remain available) */
+  .zoomCtl { position: absolute; top: 4px; right: 4px; z-index: 4; display: flex; gap: 2px; opacity: .55; }
+  .zoomCtl:hover { opacity: 1; }
+  .zoomCtl button { width: 25px; height: 23px; padding: 0; border: 1px solid #9aa7b4; border-radius: 3px; background: #fff; color: #16324f; font-weight: bold; cursor: pointer; }
+  .zoomCtl button:hover { background: #ffe3b3; }
+  /* read-only numeric value search workspace (Hunt) */
+  #vsBox { flex: 1; min-height: 0; overflow: auto; padding: 10px; background: #f7fafc; border-top: 2px solid #1b6ca8; }
+  #vsBox h3 { margin: 2px 0 6px; color: #16324f; }
+  #vsBox input, #vsBox select, #vsBox button { padding: 3px 6px; margin: 2px; }
+  #vsBox input { max-width: 100%; }
+  .vsControls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+  .vsControls label { display: flex; gap: 4px; align-items: center; font-size: 12px; }
+  #vsStatus { padding: 6px 0; font-weight: bold; white-space: normal; }
+  #vsStatus:empty { display: none; }
+  #vsResults { background: #fff; border: 1px solid #d8e0e8; }
+  #vsResults table { font-size: 11px; }
+  #vsResults th { top: 0; z-index: 1; }
+  #vsResults td.vsWrap { white-space: normal; overflow-wrap: anywhere; min-width: 150px; }
+  .vsActions { white-space: nowrap; }
+  .vsActions button { font-size: 11px; padding: 2px 4px; }
 </style>
 </head>
 <body>
@@ -86,7 +147,7 @@
   <input id="fTol" size="5" placeholder="±0.5">
   <button onclick="fValClear()" title="clear the value filter">✕</button>
   <label>🔎 <input id="fProbe" size="6" placeholder="e.g. 0220" title="hex register to query directly on the bus"></label>
-  <button onclick="probeReg()" title="query ebusd: 4 hex digits (63a2) or a full hex command (3c 2001 02 6226, spaces ignored)">Query</button>
+  <button onclick="probeReg()" title="query ebusd: 2 or 4 hex digits (00, 63a2) or a full hex command (3c 20 00 02 62 26, spaces ignored)">Query</button>
   <button onclick="toggleFilterForm()">+ Filter</button>
   <span id="filterForm" style="display:none">
     <select id="nfCol">
@@ -147,7 +208,7 @@
     </div>
     <div id="huntBox" style="display:none; padding:6px; background:#eefaf0; border-top:1px solid #2a9d3f">
       <b>🎯 Hunt list</b>
-      <input id="hReg" placeholder="e.g. 6847, 0081" size="12" title="registers to hunt: 4 hex digits, comma or space separated; full syntax also accepted (3c20000263a2 or hex 3c 2001 02 6226 -> register 6226)" onkeydown="if(event.key==='Enter'){huntAdd();}">
+      <input id="hReg" placeholder="e.g. 6847, 0081" size="12" title="registers to hunt: 2 or 4 hex digits, comma or space separated; full syntax also accepted (3c20000100 -> 00, 3c2000020007 -> 0007)" onkeydown="if(event.key==='Enter'){huntAdd();}">
       <button onclick="huntAdd()" title="add registers to the hunt list">+ Add</button>
       <span id="huntChips"></span><br>
       <button id="huntFilterBtn" onclick="huntToggleFilter()" title="when ON, every view (measurements, registers, charts) is restricted to the hunt list"></button>
@@ -175,9 +236,57 @@
         <span id="huntProgBar" style="position:absolute; left:0; top:0; bottom:0; width:0%; background:#2a9d3f"></span>
         <span id="huntProgTxt" style="position:absolute; left:0; right:0; top:-3px; text-align:center; font-size:9px; color:#333"></span>
       </span>
+      <br><b>Selection:</b>
+      <button id="huntSelectAllBtn" onclick="huntSelectAll()" title="select every register in the hunt list">☑ All</button>
+      <button id="huntSelectNoneBtn" onclick="huntSelectNone()" title="clear the poll selection">☐ None</button>
+      <button id="huntInvertBtn" onclick="huntInvertSelection()" title="invert the selection across the whole hunt list">⇄ Invert</button>
+      <span id="huntSelCount" title="registers selected for the next selected poll">0/0 selected</span>
+      <button id="huntPollSelectedBtn" onclick="huntStart(huntSelectedList())" title="poll only the selected registers, using the interval and maximum duration above">▶ Poll selected</button>
+      <button id="huntOnceSelectedBtn" onclick="huntOnce(huntSelectedList())" title="read only the selected registers once">1× selected</button>
+      <button id="huntGraphShowBtn" onclick="huntGraphApply('show')" title="show the selected registers on the hunt charts">📈 Show</button>
+      <button id="huntGraphHideBtn" onclick="huntGraphApply('hide')" title="hide the selected registers on the hunt charts">○ Hide</button>
+      <button id="huntGraphOnlyBtn" onclick="huntGraphApply('only')" title="show only the selected registers on the hunt charts">◉ Only</button>
+      <button id="huntRemoveSelectedBtn" onclick="huntRemoveSelected()" title="remove the selected registers from the hunt list; measurement history is kept">🗑 Delete selected</button>
       <button onclick="huntChartReload()" title="reload the history into the hunt chart">↻ Chart</button>
       <button onclick="huntClear()" title="remove every register from the hunt list (sqlite + local)" style="float:right">🗑 Clear list</button>
+      <hr>
+      <button type="button" onclick="vsToggle()" title="find registers whose stored values match a number under any encoding; read-only search">🔎 Search by value</button>
+      <button type="button" onclick="haToggle()" title="describe real events, note displayed values, launch a dump and correlate registers">🧪 Advanced event hunt</button>
     </div>
+    <div id="vsBox" style="display:none">
+      <h3>🔎 Search registers by numeric value</h3>
+      <div class="haHelp">Enter a value seen on the boiler, not a register or parameter number. The read-only search compares every stored encoding and numeric CSV field. Each result is a candidate, not proof of the correct format.</div>
+      <div class="vsControls">
+        <label>Value <input id="vsValue" type="number" step="any" size="8" placeholder="e.g. 6" onkeydown="if(event.key==='Enter'){event.preventDefault();vsStart();}"></label>
+        <label>± tolerance <input id="vsTol" type="number" min="0" step="any" size="6" value="0" onkeydown="if(event.key==='Enter'){event.preventDefault();vsStart();}"></label>
+        <label>Mode <select id="vsMode">
+          <option value="latest">Latest stored / register</option>
+          <option value="history">Whole history (paged)</option>
+        </select></label>
+        <label>Scope <select id="vsScope" onchange="vsScopeChange()">
+          <option value="all">All registers</option>
+          <option value="hunt">Hunt list</option>
+          <option value="csv">With CSV id</option>
+          <option value="list">Explicit register list</option>
+        </select></label>
+        <button id="vsSearchBtn" type="button" onclick="vsStart()">Search</button>
+        <button type="button" onclick="vsClear()">Clear results</button>
+      </div>
+      <div id="vsListRow" class="vsControls" style="display:none">
+        <label>Registers <input id="vsRegs" size="42" placeholder="6847, 78a2, 0081" onkeydown="if(event.key==='Enter'){event.preventDefault();vsStart();}"></label>
+        <span class="haHelp">2 or 4 lowercase hex digits, comma/space separated.</span>
+      </div>
+      <div class="vsControls">
+        <label>From <input type="datetime-local" id="vsFrom"></label>
+        <label>To <input type="datetime-local" id="vsTo"></label>
+        <button type="button" onclick="vsDatesClear()">Clear dates</button>
+        <span class="haHelp">Empty dates = whole history. Latest mode selects the latest valid value inside this period.</span>
+      </div>
+      <div id="vsStatus" role="status"></div>
+      <div id="vsResults" style="display:none"></div>
+      <button id="vsMore" type="button" onclick="vsLoad(true)" style="display:none; margin-top:6px">Load older history</button>
+    </div>
+    <div id="haBox" style="display:none"></div>
     <div id="hsplit" title="drag to resize the chart / detail panes"></div>
     <div id="detail">Click a register for details (formats + IEEE754 float trials).</div>
   </div>
@@ -253,6 +362,7 @@ async function init() {
     // No default end date: always see the latest measurements
     document.getElementById('status').textContent = `  ${st.n} measurements, ${st.mn} → ${st.mx}  (${st.nerr} errors)`;
     huntRenderChips();   // hunt panel state (list chips + filter button)
+  huntSelectionStatus(); // selected poll buttons + counter
   huntStateUpdate();    // polling status badge (stopped until ▶ Poll hunt)
   huntSyncServer();    // merge the hunt list with the sqlite hunt table
     loadData();
@@ -406,7 +516,8 @@ function regViewOf(r) {   // filterable view of a register row (columns as displ
   return { register: r.register, csv_id: r.csv_id || '', last: r.last || '',
            n: r.n, st: stTxt(r), last_raw: r.last_raw ?? '',
            last_val: r.last_val ?? '', prev_val: r.prev_val ?? '', unit: r.unit ?? '',
-           fmt_used: r.fmt_used || r.fmt || '' };
+           fmt_used: view === 'hunt' && !r.sub ? ((huntInfo[r.register] || {}).col || huntCol(r.register))
+                                                : (r.fmt_used || r.fmt || '') };
 }
 function fltVals(key) {   // distinct values of a column among the loaded rows
   const seen = new Set(), out = [];
@@ -484,7 +595,7 @@ document.addEventListener('click', e => {
   if (p && !p.contains(e.target) && !e.target.closest('.fltMenuBtn')) closeFltPop();
 }, true);
 
-function setView(v) {
+async function setView(v) {
   view = v; pageIdx = 0;
   // default sort per view: latest measurement / register
   if (v === 'mesures') { sortKey = 'timestamp'; sortDir = -1; }
@@ -493,16 +604,19 @@ function setView(v) {
     document.getElementById(id).classList.toggle('active', view === name);
   document.getElementById('huntBox').style.display = (view === 'hunt') ? 'block' : 'none';
   document.getElementById('huntCharts').style.display = (view === 'hunt' || view === 'stats') ? 'block' : 'none';
-  if (view === 'hunt') { huntChartSync(); huntChartReload(); }   // keep groups current + load the history into the charts
-  loadData();
+  if (view === 'hunt') huntChartSync();
+  if (typeof haViewChanged === 'function') haViewChanged(v);
+  if (typeof vsViewChanged === 'function') vsViewChanged(v);
+  await loadData();   // register metadata (has_fmt/auto format) must arrive first
+  if (view === 'hunt' && v === view) await huntChartReload();
 }
 function page(d) { pageIdx = Math.max(0, pageIdx + d); loadData(true); }
 function loadData(keepPage) {
   if (!keepPage) pageIdx = 0;
-  if (view === 'mesures') loadMesures();
-  else if (view === 'hunt') loadHunt();
-  else if (view === 'stats') loadStats();
-  else loadRegs();
+  if (view === 'mesures') return loadMesures();
+  else if (view === 'hunt') return loadHunt();
+  else if (view === 'stats') return loadStats();
+  else return loadRegs();
 }
 
 // ---- STATS view: audit overview + measurements histogram ----
@@ -528,11 +642,14 @@ async function loadStats() {
     // 2. stat cards in the table pane
     const row = (l, v, tip) => `<tr><td>${l}${tip ? ' <span style="color:#888" title="' + tip + '">ⓘ</span>' : ''}</td><td style="text-align:right"><b>${v}</b></td></tr>`;
     const pct = (v, tot) => tot ? ' (' + Math.round(v / tot * 100) + '%)' : '';
-    document.getElementById('status').textContent = 'Stats: ' + (t.n || 0) + ' measurements, ' + (s.regs || 0) + ' registers';
+    document.getElementById('status').textContent = 'Stats: ' + (t.n || 0) + ' measurements, ' + (s.regs || 0) + ' registers'
+      + (s.err_total ? ' — ' + s.err_total + ' errors (' + (s.err_comm || 0) + ' communication)' : '');
     tb.innerHTML =
       `<tr><td colspan="2" style="background:#eef2f6"><b>Measurements</b></td></tr>` +
       row('Total measurements', t.n || 0) +
-      row('In error', t.nerr || 0) +
+      row('In error (total)', (s.err_total || 0), 'erreur column non-empty or ebusd ERR reply') +
+      row('&nbsp;&nbsp;communication errors (ERR from ebusd)', (s.err_comm || 0), 'e.g. ERR: no signal: bus outage, adapter or wiring problem') +
+      row('&nbsp;&nbsp;other errors (erreur column)', (s.err_other || 0)) +
       row('First measurement', (t.mn || '').slice(0, 19)) +
       row('Last measurement', (t.mx || '').slice(0, 19)) +
       row('Span covered', (s.span_days || 0) + ' days') +
@@ -722,7 +839,11 @@ async function loadRegs() {
     rows.forEach(r => {
       r.dmax = Math.max(...dcols.map(c => r[c] || 0));
       r.fmt = fmtCol(document.getElementById('fFmt').value, r);
-      huntInfo[r.register] = { unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val };
+      if (!r.sub) {
+        const prev = huntInfo[r.register] || {};
+        huntInfo[r.register] = { unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0],
+          last_val: r.last_val, fmt: huntAutoFmt(r), has_fmt: !!r.has_fmt, col: prev.col || '' };
+      }
     });
     if (document.getElementById('fMoving').checked) rows = rows.filter(r => r.dmax > 1);
     renderRegs();   // also updates the status line (registers + column filter)
@@ -730,15 +851,21 @@ async function loadRegs() {
 }
 
 function renderRegs() {
+  const huntSelectHead = view === 'hunt' ? '<th class="huntSelect" title="Select registers for a selected poll">☑</th>' : '';
+  const huntGraphHead = view === 'hunt' ? '<th class="huntGraph" title="Visible on the hunt charts">📈</th>' : '';
+  const huntActionHead = view === 'hunt' ? '<th class="huntAction" title="Remove from the hunt list">✕</th>' : '';
+  const huntSelectFilter = view === 'hunt' ? '<th class="huntSelect"></th>' : '';
+  const huntGraphFilter = view === 'hunt' ? '<th class="huntGraph"></th>' : '';
+  const huntActionFilter = view === 'hunt' ? '<th class="huntAction"></th>' : '';
   document.getElementById('thead').innerHTML =
-    '<tr>' + hTh('register', 'reg') + hTh('csv_id', 'csv_id') + hTh('last', 'last measurement')
+    '<tr>' + huntSelectHead + huntGraphHead + huntActionHead + hTh('register', 'reg') + hTh('csv_id', 'csv_id') + hTh('last', 'last measurement')
     + hTh('n', 'n') + hTh('dmax', 'varies')
     + hTh('last_raw', 'raw value')
     + hTh('last_val', 'last value')
     + hTh('prev_val', 'prev value')
     + '<th>unit</th>' + hTh('fmt_used', 'format') + '</tr>' +
     // column filter row: applied to the loaded registers (client-side)
-    '<tr class="fltrow"><th>' + fltInput('register', rFlt, 50) + '</th><th>' + fltInput('csv_id', rFlt, 110) + '</th>' +
+    '<tr class="fltrow">' + huntSelectFilter + huntGraphFilter + huntActionFilter + '<th>' + fltInput('register', rFlt, 50) + '</th><th>' + fltInput('csv_id', rFlt, 110) + '</th>' +
     '<th>' + fltInput('last', rFlt, 120) + '</th><th>' + fltInput('n', rFlt, 45) + '</th>' +
     '<th>' + fltInput('st', rFlt, 45) + '</th>' +
     '<th>' + fltInput('last_raw', rFlt, 80) + '</th><th>' + fltInput('last_val', rFlt, 70) + '</th>' +
@@ -760,9 +887,41 @@ function renderRegs() {
   for (const r of ordered) {
     const tr = document.createElement('tr');
     tr.className = (r.sub ? 'subrow' : '') + (sel.has(r.register) ? ' sel' : '');
-    tr.innerHTML = `<td>${r.sub ? '' : '<b>'}${r.register}${r.sub ? '' : '</b>'}${r.dead && !r.sub ? ' <span class="deadbdg" title="unimplemented: never a real value, ' + r.n_0100 + ' empty (0100) answers">dead</span>' : ''}</td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
+    const huntSelectCell = view === 'hunt'
+      ? `<td class="huntSelect">${r.sub ? '' : `<input type="checkbox" class="huntSelectBox" ${huntSelected.includes(r.register) ? 'checked' : ''} title="Select ${r.register} for polling">`}</td>`
+      : '';
+    const graphOn = view === 'hunt' && huntGraphVisible(r.register);
+    const huntGraphCell = view === 'hunt'
+      ? `<td class="huntGraph">${r.sub ? '' : `<button type="button" class="huntGraphBtn ${graphOn ? 'on' : ''}" title="${graphOn ? 'Visible on the hunt charts: click to hide' : 'Hidden from the hunt charts: click to show'}">${graphOn ? '📈' : '○'}</button>`}</td>`
+      : '';
+    const huntActionCell = view === 'hunt'
+      ? `<td class="huntAction">${r.sub ? '' : `<button type="button" class="huntRemoveBtn" title="Remove ${r.register} from the hunt list">✕</button>`}</td>`
+      : '';
+    const formatCell = view === 'hunt' && !r.sub ? huntFormatCell(r) : (r.fmt_used || r.fmt || '');
+    tr.innerHTML = `${huntSelectCell}${huntGraphCell}${huntActionCell}<td class="regCell">${r.sub ? '' : '<b>'}${r.register}${r.sub ? '' : '</b>'}${r.dead && !r.sub ? ' <span class="deadbdg" title="unimplemented: never a real value, ' + r.n_0100 + ' empty (0100) answers">dead</span>' : ''}</td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
       <td class="${r.dmax > 1 ? 'bouge' : 'inv'}">${stTxt(r)}</td>
-      <td style="color:#888">${r.last_raw ?? ''}</td><td${durTitle(r.last_val, r.unit)}><b>${r.last_val ?? ''}</b></td><td style="color:#a86"${r.prev_ts ? ` title="previous different value: ${r.prev_ts}"` : ''}>${r.prev_val ?? ''}</td><td>${r.unit ?? ''}</td><td class="wrap">${r.fmt_used || r.fmt || ''}</td>`;
+      <td style="color:#888">${r.last_raw ?? ''}</td><td${durTitle(r.last_val, r.unit)}><b>${r.last_val ?? ''}</b></td><td style="color:#a86"${r.prev_ts ? ` title="previous different value: ${r.prev_ts}"` : ''}>${r.prev_val ?? ''}</td><td>${r.unit ?? ''}</td><td class="wrap">${formatCell}</td>`;
+    if (view === 'hunt' && !r.sub) {
+      const box = tr.querySelector('.huntSelectBox');
+      box.addEventListener('click', ev => ev.stopPropagation());
+      box.addEventListener('dblclick', ev => ev.stopPropagation());
+      box.addEventListener('change', () => huntToggleSelected(r.register));
+      const graph = tr.querySelector('.huntGraphBtn');
+      graph.addEventListener('click', ev => { ev.stopPropagation(); huntGraphToggle(r.register); });
+      graph.addEventListener('dblclick', ev => ev.stopPropagation());
+      const btn = tr.querySelector('.huntRemoveBtn');
+      btn.addEventListener('click', ev => { ev.stopPropagation(); huntRemove(r.register); });
+      btn.addEventListener('dblclick', ev => ev.stopPropagation());
+      const fmt = tr.querySelector('.huntFmtSel');
+      fmt.addEventListener('click', ev => ev.stopPropagation());
+      fmt.addEventListener('dblclick', ev => ev.stopPropagation());
+      fmt.addEventListener('change', ev => {
+        ev.stopPropagation();
+        huntFormatSet(r.register, fmt.value).catch(e => {
+          document.getElementById('status').textContent = 'ERROR: ' + e.message;
+        });
+      });
+    }
     tr.onclick = () => detail(r.register);
     tr.ondblclick = () => { toggleSel(r.register, r.csv_id); };
     tb.appendChild(tr);
@@ -773,6 +932,7 @@ function renderRegs() {
     + (fltActive(rFlt) ? ` — ${mains.length} shown (column filter)` : '');
   fltRefocus();
   fltStickyTop();
+  if (view === 'hunt') huntSelectionStatus();
 }
 function sortMark(k) {   // arrow showing the active sort column
   return sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '';
@@ -836,12 +996,12 @@ function regsStatus(msg) { document.getElementById('status').textContent = msg; 
 // Add every shown register to the hunt list (sqlite + local, like + Add)
 async function regsToHunt() {
   if (!['mesures', 'registres', 'hunt'].includes(view)) { regsStatus('no table to export in the Stats view'); return; }
-  const regs = [...new Set(regsShown().map(r => r.register))];
+  const regs = huntUnique(regsShown().map(r => r.register));
   if (!regs.length) { regsStatus('no register shown to add (filters?)'); return; }
   const added = regs.filter(r => !huntList.includes(r));
   if (!added.length) { regsStatus(`all ${regs.length} shown registers are already in the hunt list`); return; }
-  huntList = [...new Set([...huntList, ...added])].sort();
-  huntSave(); huntRenderChips();
+  huntList = huntUnique([...huntList, ...added]);
+  huntSave(); huntSelectionStatus(); huntRenderChips();
   for (const r of added) api({ view: 'hunt_add', reg: r }).catch(() => {});
   huntChartReload();
   regsStatus(`🎯 ${added.length} register(s) added to the hunt list (total ${huntList.length})`);
@@ -868,33 +1028,63 @@ function regsCopy() {
 let pollTimer = null, liveChart = null, liveData = null, pollReg = '';
 function decodeReply(hex) {
   const h = (hex.split(/\s+/)[0] || '');
-  const o = { nn:'', ign:'', uch:'', bcd:'', uin_le:'', uin_le_div10:'', sin_le_div10:'' };
+  const o = { nn:'', ign:'', uch:'', uch_signed:'', bcd:'',
+    uin_le:'', uin_le_div10:'', sin_le:'', sin_le_div10:'',
+    uin_be:'', uin_be_div10:'', uin3_le:'', uin3_le_div10:'' };
   if (!/^[0-9a-f]+$/.test(h) || h.length < 4) return o;
   const b = []; for (let i = 0; i < h.length; i += 2) b.push(parseInt(h.substr(i,2),16));
   o.nn = b[0]; if (b.length < b[0] + 1) return o;
   if (b[0] < 1) return o;
   o.ign = b[1];
   const d = b.slice(1, b[0] + 1);
-  if (d.length >= 1) { o.uch = d[0]; }
+  if (d.length >= 1) {
+    o.uch = d[0];
+    o.uch_signed = d[0] > 127 ? d[0] - 256 : d[0];
+  }
   if (d.length >= 3) {
     const u = d[1] + d[2] * 256;
     o.uin_le = u; o.uin_le_div10 = (u / 10).toString();
     const s = u > 32767 ? u - 65536 : u;
-    o.sin_le_div10 = (s / 10).toString();
+    o.sin_le = s; o.sin_le_div10 = (s / 10).toString();
+    const be = d[1] * 256 + d[2];
+    o.uin_be = be; o.uin_be_div10 = (be / 10).toString();
+  }
+  if (d.length >= 4) {
+    const u3 = d[1] + d[2] * 256 + d[3] * 65536;
+    o.uin3_le = u3; o.uin3_le_div10 = (u3 / 10).toString();
   }
   if (d.length >= 2 && d.every(x => (x >> 4) <= 9 && (x & 15) <= 9)) o.bcd = parseInt(d.map(x => x.toString().padStart(2,'0')).join(''));
   return o;
 }
+function validReg(r) {
+  return /^(?:[0-9a-f]{2}|[0-9a-f]{4})$/.test(String(r || '').trim().toLowerCase());
+}
+// Extract the ID using the command's NN byte, not a fixed suffix length.
+// 3c20000100 -> 00 (NN=01), 3c2000020007 -> 0007 (NN=02).
+function commandRegister(s) {
+  if (!/^[0-9a-f]+$/.test(s) || s.length < 10 || s.length % 2) return '';
+  const nn = parseInt(s.slice(6, 8), 16);
+  if (nn !== 1 && nn !== 2 || s.length < 8 + nn * 2) return '';
+  const reg = s.slice(8, 8 + nn * 2);
+  return validReg(reg) ? reg : '';
+}
 async function pollOnce() {
   try {
-    const txt = await (await fetch('/poll?reg=' + pollReg)).text();
-    const d = decodeReply(txt);
-    // first non-empty value (0 is a real value, not a fallback)
-    const v = [d.uin_le_div10, d.uch, d.bcd].find(x => x !== '' && x !== undefined && x !== null);
-    document.getElementById('liveVal').textContent = v ?? '?';
+    // Same decoded value as the tables; record=0 keeps live polling out of history.
+    const r = await api({ view: 'read', reg: pollReg, record: '0' });
+    const txt = (r && r.resp) || '';
+    let v, y;
+    if (r && r.configured) {
+      v = r.value !== null && r.value !== undefined && r.value !== '' ? r.value : '?';
+      y = typeof r.num === 'number' ? r.num : NaN;   // text fields never become fake numeric points
+    } else {
+      const d = decodeReply(txt);
+      // first non-empty generic value (0 is a real value, not a fallback)
+      v = [d.uin_le_div10, d.uch, d.bcd].find(x => x !== '' && x !== undefined && x !== null) ?? '?';
+      y = parseFloat(v);
+    }
+    document.getElementById('liveVal').textContent = v;
     document.getElementById('liveRaw').textContent = '  (' + txt + ')';
-    // charts: empty values are skipped, never replaced by 0
-    const y = parseFloat(v);
     if (isFinite(y)) {
       const now = new Date();
       liveData.push({ x: now.getTime(), y, ts: tsFmt(now), reg: pollReg });   // ms number: parsing:false expects the raw format
@@ -906,7 +1096,7 @@ async function pollOnce() {
 function startPoll() {
   stopPoll();
   pollReg = document.getElementById('pReg').value.trim().toLowerCase();
-  if (!/^[0-9a-f]{4}$/.test(pollReg)) { document.getElementById('detail').textContent = 'Invalid live register (4 hex digits).'; return; }
+  if (!validReg(pollReg)) { document.getElementById('detail').textContent = 'Invalid live register (2 or 4 hex digits).'; return; }
   document.getElementById('liveBox').style.display = 'block';
   document.getElementById('liveReg').textContent = '0x' + pollReg;
   liveData = [];
@@ -916,6 +1106,7 @@ function startPoll() {
     data: { datasets: [{ label: 'LIVE ' + pollReg, data: liveData, borderWidth: 2, pointRadius: 0, tension: .2, borderColor: '#d62828' }] },
     options: { animation: false, parsing: false, onClick: chartPoint, scales: { x: xOpts(), y: { beginAtZero: false } } }
   });
+  attachTimeZoom(liveChart);
   pollOnce();
   pollTimer = setInterval(pollOnce, parseInt(document.getElementById('pInt').value));
 }
@@ -923,17 +1114,133 @@ function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = nul
 function liveClear() { if (liveData) liveData.length = 0; if (liveChart) liveChart.update('none'); }
 
 // ---- HUNT mode: track a list of registers (dedicated tab) ----
-let huntList = JSON.parse(localStorage.getItem('huntList') || '[]');
+// Canonical form everywhere: lowercase, valid 2/4-digit register, no duplicate.
+// Cleaning the cached list here also repairs lists saved by older versions.
+function huntUnique(regs) {
+  return [...new Set((Array.isArray(regs) ? regs : [])
+    .map(r => String(r).trim().toLowerCase())
+    .filter(r => validReg(r)))].sort();
+}
+let huntList = [];
+try { huntList = huntUnique(JSON.parse(localStorage.getItem('huntList') || '[]')); }
+catch (e) { /* invalid JSON: start with an empty list */ }
 let huntFilter = localStorage.getItem('huntFilter') === '1';
+let huntSelected = [], huntGraphHidden = [];
+try { huntSelected = huntUnique(JSON.parse(localStorage.getItem('huntSelected') || '[]')); }
+catch (e) { /* invalid JSON: no selected registers */ }
+try { huntGraphHidden = huntUnique(JSON.parse(localStorage.getItem('huntGraphHidden') || '[]')); }
+catch (e) { /* invalid JSON: every register visible on charts */ }
+const HUNT_FMTS = ['dec', 'uch', 'bcd', 'uin_le', 'uin_le_div10', 'sin_le',
+                   'sin_le_div10', 'uin_be', 'uin_be_div10', 'uin3_le', 'uin3_le_div10'];
+let huntFormats = {};   // optional per-register override; empty = global Format/auto
+try {
+  const saved = JSON.parse(localStorage.getItem('huntFormats') || '{}');
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    for (const [reg, col] of Object.entries(saved)) {
+      const id = String(reg).trim().toLowerCase();
+      if (validReg(id) && HUNT_FMTS.includes(col)) huntFormats[id] = col;
+    }
+  }
+} catch (e) { /* invalid JSON: no per-register format override */ }
+huntSave();   // persist the deduplicated/canonical caches immediately
+huntSelectionSave(); huntGraphSave(); huntFormatSave();
 let huntTimer = null, huntCharts = [], huntSig = '', huntEnd = 0;
+let huntPollList = null;   // null = whole hunt list; array = selected periodic poll
 const huntData = {};   // reg -> live points [{x: Date, y, ts, reg}]
-const huntInfo = {};   // reg -> {unit, name, last_val} from the registers table
+const huntInfo = {};   // reg -> metadata plus the format actually loaded in its chart
 const HUNT_COLORS = ['#d62828', '#1b6ca8', '#2a9d3f', '#e09f00', '#7b2cbf',
                      '#c1121f', '#0a866d', '#b5179e', '#5f0f40', '#184e77'];
 
 function huntSave() {
   localStorage.setItem('huntList', JSON.stringify(huntList));
   localStorage.setItem('huntFilter', huntFilter ? '1' : '0');
+  for (const reg of Object.keys(huntFormats)) {
+    if (!huntList.includes(reg)) delete huntFormats[reg];
+  }
+  huntFormatSave();
+}
+function huntFormatSave() {
+  localStorage.setItem('huntFormats', JSON.stringify(huntFormats));
+}
+function huntSelectionSave() {
+  localStorage.setItem('huntSelected', JSON.stringify(huntSelected));
+}
+function huntGraphSave() {
+  localStorage.setItem('huntGraphHidden', JSON.stringify(huntGraphHidden));
+}
+function huntSelectedList() {
+  return huntList.filter(r => huntSelected.includes(r));
+}
+function huntSelectionStatus() {
+  const n = huntSelectedList().length;
+  const el = document.getElementById('huntSelCount');
+  if (el) el.textContent = n + '/' + huntList.length + ' selected';
+  for (const id of ['huntPollSelectedBtn', 'huntOnceSelectedBtn', 'huntGraphShowBtn',
+                    'huntGraphHideBtn', 'huntGraphOnlyBtn', 'huntRemoveSelectedBtn']) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !n;
+  }
+  const invert = document.getElementById('huntInvertBtn');
+  if (invert) invert.disabled = !huntList.length;
+  const all = document.getElementById('huntSelectAllBtn');
+  const none = document.getElementById('huntSelectNoneBtn');
+  if (all) all.disabled = !huntList.length || n === huntList.length;
+  if (none) none.disabled = !n;
+}
+function huntSelectAll() {
+  huntSelected = [...huntList];
+  huntSelectionSave(); huntSelectionStatus();
+  if (view === 'hunt') renderRegs();
+}
+function huntSelectNone() {
+  huntSelected = [];
+  huntSelectionSave(); huntSelectionStatus();
+  if (view === 'hunt') renderRegs();
+}
+function huntInvertSelection() {
+  const selected = new Set(huntSelectedList());
+  huntSelected = huntList.filter(r => !selected.has(r));
+  huntSelectionSave(); huntSelectionStatus();
+  if (view === 'hunt') renderRegs();
+}
+function huntToggleSelected(reg) {
+  huntSelected = huntSelected.includes(reg)
+    ? huntSelected.filter(r => r !== reg) : huntUnique([...huntSelected, reg]);
+  huntSelectionSave(); huntSelectionStatus();
+}
+function huntGraphVisible(reg) { return !huntGraphHidden.includes(reg); }
+function huntGraphToggle(reg) {
+  huntGraphHidden = huntGraphVisible(reg)
+    ? huntUnique([...huntGraphHidden, reg]) : huntGraphHidden.filter(r => r !== reg);
+  huntGraphSave();
+  huntChartSync();   // rebuild only when the visible grouping changed
+  if (view === 'hunt') renderRegs();
+}
+function huntGraphApply(mode) {
+  const targets = huntSelectedList();
+  if (!targets.length || !['show', 'hide', 'only'].includes(mode)) return;
+  if (mode === 'show') huntGraphHidden = huntGraphHidden.filter(r => !targets.includes(r));
+  else if (mode === 'hide') huntGraphHidden = huntUnique([...huntGraphHidden, ...targets]);
+  else huntGraphHidden = huntList.filter(r => !targets.includes(r));   // only selected visible
+  huntGraphSave();
+  huntChartSync();
+  if (view === 'hunt') renderRegs();
+}
+function huntRemoveSelected() {
+  const targets = huntSelectedList();
+  if (!targets.length) return;
+  if (!confirm('Remove ' + targets.length + ' selected register(s) from the hunt list? Measurement history is kept.')) return;
+  for (const reg of targets) api({ view: 'hunt_remove', reg }).catch(() => {});
+  huntList = huntList.filter(r => !targets.includes(r));
+  huntSelected = [];
+  huntGraphHidden = huntGraphHidden.filter(r => huntList.includes(r));
+  for (const reg of targets) delete huntData[reg];
+  if (huntPollList) huntPollList = huntPollList.filter(r => huntList.includes(r));
+  if (huntTimer && (!huntList.length || (huntPollList && !huntPollList.length))) huntStop();
+  huntSave(); huntSelectionSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips();
+  huntChartReload();
+  if (view === 'hunt') loadHunt();
+  else if (huntFilter) loadData(true);
 }
 function huntRenderChips() {
   document.getElementById('huntChips').innerHTML = huntList.map(r =>
@@ -943,45 +1250,55 @@ function huntRenderChips() {
   b.style.background = huntFilter ? '#2a9d3f' : '';
   b.style.color = huntFilter ? '#fff' : '';
 }
-function huntAdd() {
+async function huntAdd() {
   const el = document.getElementById('hReg');
   const added = [];
-  for (const r of regsFromInput(el.value)) {
+  for (const r of huntUnique(regsFromInput(el.value))) {
     if (!huntList.includes(r)) { huntList.push(r); added.push(r); }
   }
   el.value = '';
   huntList.sort();
-  huntSave(); huntRenderChips();
+  huntSave(); huntSelectionStatus(); huntRenderChips();
   // sqlite is the source of truth (shared between browsers, used by dump --hunt)
   for (const r of added) api({ view: 'hunt_add', reg: r }).catch(() => {});
-  huntChartReload();
-  if (view === 'hunt') loadHunt();
+  if (view === 'hunt') await loadHunt();   // metadata before choosing the series format
+  await huntChartReload();
 }
 // Register extraction from any accepted syntax, for the hunt input and the probe:
-// - "6847" / "6847, 0081" / "6847 0081" -> 6847, 0081
-// - full command "3c20000263a2" -> 63a2 (last 4 hex digits)
-// - spaced command "hex 3c 2001 02 6226" -> 6226
+// - "00" / "6847, 0081" / "00 10 0007" -> 00, 6847, 0081 / 00, 10, 0007
+// - full command "3c20000100" -> 00; "3c2000020007" -> 0007
+
+// - spaced command "hex 3c 20 00 02 00 07" -> 0007 (NN gives the ID length)
 function regsFromInput(v) {
   const regs = [];
   for (const g0 of String(v || '').split(/[,;]/)) {
     const g = g0.trim().replace(/^hex\s+/i, '');
     if (!g) continue;
-    const toks = g.split(/\s+/).filter(Boolean);
+    const toks = g.split(/\s+/).filter(Boolean).map(t => t.toLowerCase());
     if (!toks.length) continue;
-    if (toks.length > 1 && toks.every(t => /^[0-9a-f]{4}$/.test(t)))
+    const s = toks.join('').toLowerCase();
+    const spacedCommand = toks.length > 1 && toks[0] === '3c';
+    if (spacedCommand || (toks.length === 1 && s.length > 4)) {
+      const reg = commandRegister(s);
+      if (reg) { regs.push(reg); continue; }
+    }
+    if (toks.length > 1 && toks.every(t => validReg(t))) {
       toks.forEach(t => regs.push(t));                    // space-separated registers
-    else {
-      const s = toks.join('').toLowerCase();
-      if (/^[0-9a-f]+$/.test(s) && s.length >= 4)
-        regs.push(s.slice(-4));                           // full command: last 4 hex digits
+    } else if (validReg(s)) {
+      regs.push(s);
+    } else {
+      const reg = commandRegister(s);
+      if (reg) regs.push(reg);
     }
   }
   return [...new Set(regs)];
 }
 function huntRemove(reg) {
   huntList = huntList.filter(r => r !== reg);
+  huntSelected = huntSelected.filter(r => r !== reg);
+  huntGraphHidden = huntGraphHidden.filter(r => r !== reg);
   delete huntData[reg];
-  huntSave(); huntRenderChips();
+  huntSave(); huntSelectionSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips();
   api({ view: 'hunt_remove', reg }).catch(() => {});
   huntChartReload();
   if (view === 'hunt') loadHunt();
@@ -990,14 +1307,17 @@ function huntRemove(reg) {
 // the database wins for sharing (browsers/ports) and dump --hunt.
 async function huntSyncServer() {
   try {
-    const srv = await api({ view: 'hunt_list' }) || [];
-    const merged = [...new Set([...huntList, ...srv])].sort();
+    const srv = huntUnique(await api({ view: 'hunt_list' }) || []);
+    const merged = huntUnique([...huntList, ...srv]);
     for (const r of merged) if (!srv.includes(r)) await api({ view: 'hunt_add', reg: r });
     const changed = merged.length !== huntList.length || merged.some((r, i) => r !== huntList[i]);
     if (changed) {
-      huntList = merged; huntSave(); huntRenderChips();
-      huntChartReload();
-      if (view === 'hunt') loadHunt();
+      huntList = merged;
+      huntSelected = huntSelected.filter(r => huntList.includes(r));
+      huntGraphHidden = huntGraphHidden.filter(r => huntList.includes(r));
+      huntSave(); huntSelectionSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips();
+      if (view === 'hunt') await loadHunt();
+      await huntChartReload();
     }
   } catch (e) { /* viewer not reachable yet: keep the localStorage list */ }
 }
@@ -1007,9 +1327,9 @@ function huntClear() {
   if (!huntList.length) return;
   if (!confirm('Remove all ' + huntList.length + ' registers from the hunt list?')) return;
   for (const r of [...huntList]) api({ view: 'hunt_remove', reg: r }).catch(() => {});
-  huntList = [];
+  huntList = []; huntSelected = []; huntGraphHidden = [];
   for (const k of Object.keys(huntData)) delete huntData[k];
-  huntSave(); huntRenderChips(); huntChartBuild();   // rebuilds to zero groups
+  huntSave(); huntSelectionSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips(); huntChartBuild();   // rebuilds to zero groups
   if (view === 'hunt') loadHunt();
 }
 // Polling status badge next to the ▶ / ⏹ buttons
@@ -1017,10 +1337,11 @@ function huntStateUpdate() {
   const s = document.getElementById('huntState');
   if (!s) return;
   if (huntTimer) {
-    let t = '● hunting every ' + (parseInt(document.getElementById('hInt').value) / 1000) + ' s';
+    let t = '● hunting ' + (huntPollList ? huntPollList.length + ' selected, ' : '')
+      + 'every ' + (parseInt(document.getElementById('hInt').value) / 1000) + ' s';
     if (huntEnd) {   // countdown to the automatic stop
       const left = Math.max(0, Math.round((huntEnd - Date.now()) / 1000));
-      t += ' — ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' left';
+      t += ' | ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' left';
     }
     s.textContent = t;
     s.style.color = '#2a9d3f';
@@ -1047,29 +1368,94 @@ async function loadHunt() {
     const dcols = ['d_uch','d_bcd','d_uin_le','d_uin_le_div10','d_sin_le_div10','d_uin_be_div10','d_uin3_le_div10'];
     rows.forEach(r => {
       r.dmax = Math.max(...dcols.map(c => r[c] || 0));
+      const autoFmt = huntAutoFmt(r);
       r.fmt = fmtCol(document.getElementById('fFmt').value, r);
-      huntInfo[r.register] = { unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val };
+      if (!r.sub) huntInfo[r.register] = {
+        unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val,
+        fmt: autoFmt, has_fmt: !!r.has_fmt, col: (huntInfo[r.register] || {}).col || ''
+      };
     });
     renderRegs();
     huntChartSync();   // unit info may have changed the grouping
   } catch (e) { document.getElementById('status').textContent = 'ERROR: ' + e.message; }
 }
 
-// Hunt charts: registers grouped by unit and value scale (one chart per group,
-// so wildly different ranges never share a y axis), stacked at the bottom-left.
-// Clicking a line (or a group title) opens the register detail view.
+// Hunt charts: registers grouped by unit, decoding format and value scale.
+// Clicking a line opens the register detail view.
+// Unknown registers must not default to a divided variant or to UCH: the latter
+// is often just an IGN/status byte and flattens the chart to 0..1. Prefer the
+// unscaled little-endian 16-bit value whenever the stored replies provide it.
+function huntAutoFmt(r) {
+  if (Number(r.d_uin_le || 0) > 0) return 'uin_le';
+  return fmtCol('auto', r);   // short replies: keep the previous UCH/BCD fallback
+}
+function huntBaseCol(reg) {
+  const selected = document.getElementById('fFmt').value;
+  const info = huntInfo[reg] || {};
+  if (selected !== 'auto' && selected !== 'reply') return selected;
+  return info.has_fmt ? 'dec' : (info.fmt || 'uch');
+}
+function huntOverride(reg) {
+  const col = huntFormats[reg] || '';
+  if (!HUNT_FMTS.includes(col)) return '';
+  if (col === 'dec' && !(huntInfo[reg] || {}).has_fmt) return '';
+  return col;
+}
+function huntCol(reg) {
+  return huntOverride(reg) || huntBaseCol(reg);
+}
+function huntFormatCell(r) {
+  const reg = r.register, selected = huntOverride(reg);
+  const actual = (huntInfo[reg] || {}).col || huntCol(reg);
+  const options = ['<option value="">default → ' + escHtml(huntBaseCol(reg)) + '</option>'];
+  for (const col of HUNT_FMTS) {
+    if (col === 'dec' && !r.has_fmt) continue;
+    options.push('<option value="' + col + '"' + (selected === col ? ' selected' : '') + '>'
+      + col + '</option>');
+  }
+  return '<span class="huntFmtControl"><select class="huntFmtSel" data-reg="' + reg
+    + '" title="Format for this Hunt register only; default follows the global Format menu and auto rule">'
+    + options.join('') + '</select><span class="huntFmtActual" title="format actually loaded">'
+    + escHtml(actual) + '</span></span>';
+}
+async function huntFormatSet(reg, col) {
+  if (!validReg(reg) || (col && !HUNT_FMTS.includes(col))) throw new Error('Invalid Hunt format.');
+  if (col === 'dec' && !(huntInfo[reg] || {}).has_fmt) throw new Error('No CSV decoding for ' + reg + '.');
+  if (col) huntFormats[reg] = col; else delete huntFormats[reg];
+  huntFormatSave();
+  await huntChartReload(reg);
+  if (view === 'hunt') renderRegs();
+}
+function huntScale(reg) {
+  let max = 0, n = 0;
+  for (const p of huntData[reg] || []) {
+    const v = Math.abs(Number(p.y));
+    if (isFinite(v)) { max = Math.max(max, v); n++; }
+  }
+  if (!n) return { key: 'empty', label: 'no data' };
+  const limits = [2, 20, 200, 2000, 20000, 200000];
+  const limit = limits.find(v => max <= v);
+  return limit === undefined ? { key: 'overflow', label: '> 200000' }
+                             : { key: String(limit), label: 'scale ≤ ' + limit };
+}
 function huntGroups() {
-  // one group per unit (°C, kW, bar, %, ...; undefined registers -> "no unit"):
-  // no magnitude split: 16 °C and 51.9 °C share the °C chart.
   const gs = {};
   for (const reg of huntList) {
+    if (!huntGraphVisible(reg)) continue;   // hidden registers stay in the list and polls
     const info = huntInfo[reg] || {};
     const unit = (info.unit || '').trim();
-    if (!gs[unit]) gs[unit] = { unit, regs: [] };
-    gs[unit].regs.push(reg);
+    const col = info.col || huntCol(reg);
+    const scale = huntScale(reg);
+    const key = JSON.stringify([unit, col, scale.key]);
+    if (!gs[key]) gs[key] = { unit, col, scale, regs: [] };
+    gs[key].regs.push(reg);
   }
-  return Object.values(gs)
-    .sort((a, b) => (a.unit || '~').localeCompare(b.unit || '~'));
+  return Object.values(gs).sort((a, b) =>
+    (a.unit || '~').localeCompare(b.unit || '~') || a.col.localeCompare(b.col)
+    || a.scale.key.localeCompare(b.scale.key));
+}
+function huntSignature(groups) {
+  return groups.map(g => JSON.stringify([g.unit, g.col, g.scale.key, g.regs])).join(';');
 }
 function huntChartDestroy() {
   for (const c of huntCharts) c.destroy();
@@ -1080,13 +1466,14 @@ function huntChartBuild() {
   huntChartDestroy();
   const box = document.getElementById('huntCharts');
   box.innerHTML = '';
-  huntSig = '';
-  for (const g of huntGroups()) {
-    huntSig += (g.unit || '~') + ':' + g.regs.join(',') + ';';
+  const groups = huntGroups();
+  huntSig = huntSignature(groups);
+  for (const g of groups) {
     const div = document.createElement('div');
     div.className = 'huntGrp';
-    div.innerHTML = '<div class="gtitle" title="click a register line (or here) for its detail view">'
-      + (g.unit || 'no unit') + '</div><div class="cwrap"><canvas></canvas></div>';
+    div.innerHTML = '<div class="gtitle" title="click a register line for its detail view">'
+      + (g.unit || 'no unit') + ' · ' + g.col + ' · ' + g.scale.label
+      + '</div><div class="cwrap"><canvas></canvas></div>';
     box.appendChild(div);
     const ch = new Chart(div.querySelector('canvas'), {
       type: 'line',
@@ -1104,51 +1491,71 @@ function huntChartBuild() {
           const reg = c.data.datasets[el.datasetIndex].reg;
           if (reg) detail(reg, false);
         },
-        scales: { x: xOpts(), y: { beginAtZero: false } } }
+        scales: { x: xOpts(), y: yOpts(g.regs.flatMap(r => huntData[r] || [])) } }
     });
+    attachTimeZoom(ch);
     huntCharts.push(ch);
   }
 }
-// rebuild only when the grouping actually changed (a register moved scale)
+// rebuild only when the grouping actually changed (format, unit or scale)
 function huntChartSync() {
-  let sig = '';
-  for (const g of huntGroups()) sig += (g.unit || '~') + ':' + g.regs.join(',') + ';';
+  const sig = huntSignature(huntGroups());
   if (sig !== huntSig) huntChartBuild();
   for (const c of huntCharts) c.update('none');
 }
-async function huntChartReload() {
+async function huntChartReload(onlyReg) {
   // hunt charts always show the WHOLE known history: the From/to date filters
-  // restrict the tables, never the hunt charts.
+  // restrict the tables, never the hunt charts. A per-register format change
+  // reloads only that series; the other loaded series are left untouched.
   const from = '', to = '';
-  for (const reg of huntList) {
+  const targets = typeof onlyReg === 'string' ? huntList.filter(r => r === onlyReg) : huntList;
+  for (const reg of targets) {
     huntData[reg] = [];
+    const info = huntInfo[reg] || (huntInfo[reg] = {});
+    let col = huntCol(reg);
+    info.col = col;
     try {
-      let res = await api({ view: 'serie', reg, col: 'dec', from, to });
+      let res = await api({ view: 'serie', reg, col, from, to });
       let pts = Array.isArray(res) ? res : (res && res.pts) || [];
-      if (!pts.length) {   // no positional decoding for this one: raw column
-        res = await api({ view: 'serie', reg, col: 'uch', from, to });
+      // Only an automatic positional decoding may fall back to a raw column.
+      // An explicit per-register dec choice stays dec, even when it has no points.
+      if (!pts.length && col === 'dec' && !huntOverride(reg) && !(res && res.text)) {
+        col = info.fmt || 'uch';
+        info.col = col;
+        res = await api({ view: 'serie', reg, col, from, to });
         pts = Array.isArray(res) ? res : (res && res.pts) || [];
       }
       huntData[reg] = pts.filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
-        .map(m => ({ x: Date.parse(m.ts.slice(0, 19).replace(' ', 'T')), y: parseFloat(m.y), ts: m.ts, reg }));
+        .map(m => ({ x: Date.parse(m.ts.slice(0, 19).replace(' ', 'T')), y: parseFloat(m.y), ts: m.ts, reg }))
+        .filter(p => isFinite(p.x) && isFinite(p.y));
     } catch (e) { /* keep the register empty */ }
   }
   huntChartBuild();
 }
 
-// Hunt poll: query every hunted register on the bus (sequential, ebusd answers
-// in order), record each answer in the history (view=read inserts like queryBus)
-async function huntPollOnce() {
-  huntProg(0, huntList.length);   // cycle progress: reset to zero on every new cycle
+// Hunt poll: query all or selected hunted registers on the bus (sequential,
+// ebusd answers in order), record each answer (view=read inserts like queryBus)
+async function huntPollOnce(regs) {
+  const targets = (Array.isArray(regs) ? regs : (huntPollList || huntList))
+    .filter(r => huntList.includes(r));
+  if (!targets.length) { if (huntTimer) huntStop(); return; }
+  huntProg(0, targets.length);   // cycle progress: reset to zero on every new cycle
   let done = 0;
-  for (const reg of huntList) {
+  for (const reg of targets) {
+    if (!huntData[reg]) huntData[reg] = [];
     try {
       const r = await api({ view: 'read', reg });
       const txt = (r && r.resp) || '';
       if (!txt.startsWith('ERR')) {
-        const d = decodeReply(txt);
-        const v = [d.uin_le_div10, d.uch, d.bcd].find(x => x !== '' && x !== undefined && x !== null);
-        const y = parseFloat(v);
+        let y;
+        const col = (huntInfo[reg] || {}).col || huntCol(reg);
+        if (r.configured && col === 'dec') {
+          y = typeof r.num === 'number' ? r.num : NaN;   // text/timer values stay out of numeric charts
+        } else {
+          // Live points must use the same raw format as the loaded history.
+          const d = decodeReply(txt);
+          y = parseFloat(d[col]);
+        }
         if (isFinite(y)) {
           const now = new Date();
           huntData[reg].push({ x: now.getTime(), y, ts: tsFmt(now), reg });   // ms number: parsing:false expects the raw format, not a Date object
@@ -1157,7 +1564,7 @@ async function huntPollOnce() {
       }
     } catch (e) { /* bus error on this register: skip this round */ }
     done++;
-    huntProg(done, huntList.length);
+    huntProg(done, targets.length);
   }
   if (huntCharts.length) huntChartSync();
   huntStateUpdate();   // countdown of the "N:NN left" badge
@@ -1172,15 +1579,23 @@ async function huntPollOnce() {
   if (Date.now() - huntTblT > 2000) { huntTblT = Date.now(); loadData(true); }
 }
 let huntTblT = 0;
-function huntStart() {
+function huntStart(regs) {
   huntStop();
-  if (!huntList.length) { document.getElementById('detail').textContent = 'Hunt list is empty: add registers first.'; return; }
-  for (const r of huntList) if (!huntData[r]) huntData[r] = [];
+  const selected = Array.isArray(regs);
+  const targets = selected ? huntUnique(regs) : [...huntList];
+  if (!targets.length) {
+    document.getElementById('detail').textContent = selected
+      ? 'No register selected: use the row checkboxes or ☑ All first.'
+      : 'Hunt list is empty: add registers first.';
+    return;
+  }
+  huntPollList = selected ? targets : null;
+  for (const r of targets) if (!huntData[r]) huntData[r] = [];
   const maxMin = parseInt(document.getElementById('hMax').value);
   huntEnd = maxMin ? Date.now() + maxMin * 60000 : 0;   // 0 = no limit
   huntChartBuild();
   huntPollOnce();
-  huntTimer = setInterval(huntPollOnce, parseInt(document.getElementById('hInt').value));
+  huntTimer = setInterval(() => huntPollOnce(), parseInt(document.getElementById('hInt').value));
   huntStateUpdate();
 }
 // cycle progress bar: "n/total" registers read in the current poll cycle
@@ -1192,7 +1607,189 @@ function huntProg(done, total) {
   document.getElementById('huntProgBar').style.width = Math.round(done / total * 100) + '%';
   document.getElementById('huntProgTxt').textContent = done + '/' + total;
 }
-function huntStop() { if (huntTimer) { clearInterval(huntTimer); huntTimer = null; } huntEnd = 0; huntStateUpdate(); if (document.getElementById('huntProg')) document.getElementById('huntProg').style.display = 'none'; }
+function huntStop() {
+  if (huntTimer) { clearInterval(huntTimer); huntTimer = null; }
+  huntEnd = 0; huntPollList = null;
+  huntStateUpdate();
+  if (document.getElementById('huntProg')) document.getElementById('huntProg').style.display = 'none';
+}
+// ---- Read-only numeric value search (Hunt workspace) ----
+let vsState = { active: false, busy: false, results: [], query: null,
+                cursor: null, done: true, scanned: 0, truncated: false, limit: 500 };
+
+function vsToggle(force) {
+  const box = document.getElementById('vsBox');
+  if (!box) return;
+  const active = typeof force === 'boolean' ? force : !vsState.active;
+  if (active && typeof haState !== 'undefined' && haState.active) haToggle(false);
+  vsState.active = active;
+  box.style.display = active ? 'block' : 'none';
+  for (const id of ['chartBox', 'hsplit', 'detail']) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = active ? 'none' : '';
+  }
+  if (active) setTimeout(() => document.getElementById('vsValue').focus(), 0);
+}
+function vsViewChanged(v) { if (v !== 'hunt' && vsState.active) vsToggle(false); }
+function vsScopeChange() {
+  const list = document.getElementById('vsScope').value === 'list';
+  document.getElementById('vsListRow').style.display = list ? 'flex' : 'none';
+  if (list) document.getElementById('vsRegs').focus();
+}
+function vsDatesClear() {
+  document.getElementById('vsFrom').value = '';
+  document.getElementById('vsTo').value = '';
+}
+function vsEsc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;',
+    '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+}
+function vsUpdateButtons() {
+  const search = document.getElementById('vsSearchBtn');
+  if (search) search.disabled = vsState.busy;
+  const more = document.getElementById('vsMore');
+  if (!more) return;
+  const available = vsState.query && vsState.query.mode === 'history'
+    && !vsState.done && vsState.cursor;
+  more.style.display = available ? 'inline-block' : 'none';
+  more.disabled = vsState.busy;
+  more.textContent = vsState.busy ? 'Searching...' : 'Load older history';
+}
+function vsStart() {
+  if (vsState.busy) return;
+  const value = document.getElementById('vsValue').value.trim();
+  const tol = document.getElementById('vsTol').value.trim() || '0';
+  const rx = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  const status = document.getElementById('vsStatus');
+  if (!rx.test(value) || !isFinite(Number(value))) {
+    status.textContent = 'Enter a valid decimal value.'; return;
+  }
+  if (!rx.test(tol) || !isFinite(Number(tol)) || Number(tol) < 0) {
+    status.textContent = 'Tolerance must be zero or positive.'; return;
+  }
+  const scope = document.getElementById('vsScope').value;
+  const regs = document.getElementById('vsRegs').value.trim();
+  if (scope === 'list' && !regs) {
+    status.textContent = 'Enter at least one hexadecimal register.'; return;
+  }
+  vsState.query = { value, tol,
+    mode: document.getElementById('vsMode').value, scope, regs,
+    from: document.getElementById('vsFrom').value,
+    to: document.getElementById('vsTo').value };
+  vsState.results = []; vsState.scanned = 0; vsState.cursor = null;
+  vsState.done = true; vsState.truncated = false;
+  vsRenderResults();   // clear the previous result table before the new request
+  vsLoad(false);
+}
+async function vsLoad(append) {
+  if (vsState.busy || !vsState.query) return;
+  vsState.busy = true;
+  vsUpdateButtons();
+  const status = document.getElementById('vsStatus');
+  status.textContent = append ? 'Loading older history...' : 'Searching stored values (read-only)...';
+  const p = { view: 'value_search', ...vsState.query };
+  if (append && vsState.cursor) p.cursor = String(vsState.cursor);
+  try {
+    const r = await api(p);
+    vsState.results = append ? vsState.results.concat(r.results || []) : (r.results || []);
+    vsState.scanned = (append ? vsState.scanned : 0) + (r.scanned || 0);
+    vsState.cursor = r.next_cursor ?? null;
+    vsState.done = !!r.done;
+    vsState.truncated = !!r.truncated;
+    vsState.limit = r.limit || 500;
+    vsRenderResults();
+  } catch (e) {
+    status.textContent = 'ERROR: ' + e.message;
+  } finally {
+    vsState.busy = false;
+    vsUpdateButtons();
+  }
+}
+function vsPlotColumn(m) {
+  if (m.source === 'column') return m.column || '';
+  // The dec series represents the main CSV field only, not a named subfield
+  // or a separate unscaled interpretation of a divided field.
+  if (m.main && m.column === 'dec' && !/ raw$/.test(m.format)) return 'dec';
+  return '';
+}
+function vsRenderResults() {
+  const status = document.getElementById('vsStatus');
+  const box = document.getElementById('vsResults');
+  const n = vsState.results.length;
+  let text = n + ' matching encoding(s), ' + vsState.scanned + ' stored measurement(s) scanned';
+  if (!n && vsState.done) text = 'No candidate found. ' + text;
+  if (vsState.query && vsState.query.mode === 'history' && !vsState.done)
+    text += ' | more history available';
+  if (vsState.truncated)
+    text += ' | page result limit ' + vsState.limit + ' reached; narrow the scope or period';
+  status.textContent = text;
+  box.style.display = n ? 'block' : 'none';
+  if (!n) { box.innerHTML = ''; vsUpdateButtons(); return; }
+  box.innerHTML = '<table><thead><tr><th>Register</th><th>CSV / field</th><th>Timestamp</th>'
+    + '<th>Encoding</th><th>Raw</th><th>Value</th><th>Unit</th><th>Reply</th><th>Actions</th></tr></thead><tbody>'
+    + vsState.results.map((m, i) => {
+      const plotCol = vsPlotColumn(m);
+      const inHunt = huntList.includes(m.register);
+      const field = (m.csv_id || '') + (m.field ? ' · ' + m.field : '');
+      return '<tr><td><b>' + vsEsc(m.register) + '</b></td><td class="vsWrap">' + vsEsc(field)
+        + '</td><td>' + vsEsc(m.timestamp) + '</td><td>' + vsEsc(m.format)
+        + (m.source === 'csv' ? ' (CSV)' : '') + '</td><td>' + vsEsc(m.raw)
+        + '</td><td><b>' + vsEsc(m.display) + '</b></td><td>' + vsEsc(m.unit)
+        + '</td><td class="vsWrap">' + vsEsc(m.reply) + '</td><td class="vsActions">'
+        + '<button type="button" data-vs-action="hunt" data-vs-index="' + i + '"'
+        + (inHunt ? ' disabled' : '') + '>' + (inHunt ? '✓ Hunt' : '+ Hunt') + '</button>'
+        + '<button type="button" data-vs-action="plot" data-vs-index="' + i + '"'
+        + (plotCol ? ' title="Plot with ' + vsEsc(plotCol) + '"' : ' disabled title="No separate series for this CSV interpretation"')
+        + '>📈</button>'
+        + '<button type="button" data-vs-action="detail" data-vs-index="' + i + '">Detail</button>'
+        + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  box.onclick = ev => {
+    const b = ev.target.closest('button[data-vs-action]');
+    if (!b || b.disabled) return;
+    const i = Number(b.dataset.vsIndex), m = vsState.results[i];
+    if (!m) return;
+    if (b.dataset.vsAction === 'hunt') vsAddHunt(m.register);
+    else if (b.dataset.vsAction === 'plot') vsPlot(i);
+    else if (b.dataset.vsAction === 'detail') vsOpenDetail(m.register);
+  };
+  vsUpdateButtons();
+}
+async function vsAddHunt(reg) {
+  if (vsState.busy || huntList.includes(reg)) return;
+  vsState.busy = true; vsUpdateButtons();
+  let notice = '';
+  try {
+    await api({ view: 'hunt_add', reg });
+    huntList = huntUnique([...huntList, reg]);
+    huntGraphHidden = huntGraphHidden.filter(r => r !== reg);
+    huntSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips();
+    if (view === 'hunt') await loadHunt();
+    await huntChartReload();
+    notice = reg + ' added to Hunt and its history chart was reloaded.';
+  } catch (e) { notice = 'ERROR adding ' + reg + ': ' + e.message; }
+  finally { vsState.busy = false; vsRenderResults(); }
+  if (notice) document.getElementById('vsStatus').textContent = notice;
+}
+async function vsPlot(i) {
+  const m = vsState.results[i];
+  const col = m ? vsPlotColumn(m) : '';
+  if (!col || !vsState.query) return;
+  const period = { from: vsState.query.from, to: vsState.query.to };
+  vsToggle(false);
+  await plotOne(m.register, false, col === 'dec', col, period);
+}
+function vsOpenDetail(reg) { vsToggle(false); detail(reg); }
+function vsClear() {
+  if (vsState.busy) return;
+  vsState.results = []; vsState.query = null; vsState.cursor = null;
+  vsState.done = true; vsState.scanned = 0; vsState.truncated = false;
+  document.getElementById('vsStatus').textContent = '';
+  document.getElementById('vsResults').style.display = 'none';
+  document.getElementById('vsResults').innerHTML = '';
+  vsUpdateButtons();
+}
+
 function toggleSel(reg, csv) {
   if (sel.has(reg)) sel.delete(reg); else sel.set(reg, {csv: csv || '', fmt: 'auto'});
   if (view === 'registres') renderRegs(); else loadData(true);
@@ -1219,18 +1816,25 @@ async function queryBus(reg) {
   } catch (e) { document.getElementById('detail').innerHTML = 'ERROR: ' + e.message; }
 }
 // Direct probe of any register (no pre-existing measurement required)
-function huntOnce() {
-  if (!huntList.length) { document.getElementById('detail').textContent = 'Hunt list is empty: add registers first.'; return; }
-  for (const r of huntList) if (!huntData[r]) huntData[r] = [];
+function huntOnce(regs) {
+  const selected = Array.isArray(regs);
+  const targets = selected ? huntUnique(regs) : [...huntList];
+  if (!targets.length) {
+    document.getElementById('detail').textContent = selected
+      ? 'No register selected: use the row checkboxes or ☑ All first.'
+      : 'Hunt list is empty: add registers first.';
+    return;
+  }
+  for (const r of targets) if (!huntData[r]) huntData[r] = [];
   huntChartBuild();
-  huntPollOnce();   // single round: no huntTimer, the state badge stays "stopped"
+  huntPollOnce(targets);   // single round: no huntTimer, the state badge stays "stopped"
 }
-// Direct probe: 4 hex digits = standard read (decoded + history), otherwise raw hex command
+// Direct probe: 2/4 hex digits = standard read (decoded + history), otherwise raw hex command
 async function probeReg() {
   const raw = document.getElementById('fProbe').value.trim();
   const el = document.getElementById('detail');
   const s = raw.replace(/^hex\s+/i, '').replace(/\s+/g, '').toLowerCase();
-  if (/^[0-9a-f]{4}$/.test(s)) { await queryBus(s); return; }   // plain register: full read flow
+  if (validReg(s)) { await queryBus(s); return; }   // plain register: full read flow
   if (/^[0-9a-f]+$/.test(s) && s.length > 4 && s.length % 2 === 0) {
     // full hex command (e.g. 3c2001026226): raw reply, no decoding, no history insert
     el.innerHTML = '⏳ Sending <code>hex ' + s + '</code> on the bus...';
@@ -1243,7 +1847,7 @@ async function probeReg() {
     } catch (e) { el.innerHTML = 'ERROR: ' + e.message; }
     return;
   }
-  el.innerHTML = 'Invalid register/command: 4 hex digits (63a2) or a full hex command (3c 2001 02 6226).';
+  el.innerHTML = 'Invalid register/command: 2 or 4 hex digits (00, 63a2) or a full hex command (3c 20 00 02 62 26).';
 }
 // Y axis options: keep integer-only ticks when all values are integers,
 // and replace numbers by their enum labels when a map is available
@@ -1258,6 +1862,108 @@ function yOpts(data, emap) {
 }
 // X axis: European date/time (24h). The date (dd/MM) is shown only on the first
 // tick of each day (and on the very first tick); other ticks show HH:mm only.
+// ---- Mouse zoom / pan on time charts (no external plugin) ----
+// Wheel over a time chart: zoom around the cursor (up = in, down = out).
+// Drag with the left button: pan. Double-click: back to the full range.
+// One set of listeners per canvas; the current chart is looked up at event
+// time, so destroying/rebuilding a chart never stacks duplicate handlers.
+const zoomCharts = new WeakMap();   // canvas -> current chart
+// Apply a zoom around a relative horizontal position (0 = left, 1 = right).
+// Returns false when the time scale is not ready; callers can then ignore the event.
+function zoomTimeChart(c, factor, ratio) {
+  if (!c || !c.scales || !c.scales.x) return false;
+  const s = c.scales.x;
+  const min = Number(s.min), max = Number(s.max);
+  if (!isFinite(min) || !isFinite(max) || max <= min) return false;
+  const span = max - min;
+  const ns = Math.max(span * factor, 1000);   // never zoom below 1 second
+  const r = Math.min(Math.max(Number(ratio) || 0, 0), 1);
+  const t = min + span * r;
+  c.options.scales.x.min = t - ns * r;
+  c.options.scales.x.max = t + ns * (1 - r);
+  c.update('none');
+  return true;
+}
+function resetTimeZoom(c) {
+  if (!c || !c.options.scales || !c.options.scales.x) return;
+  const o = c._zoomOrig || {};
+  if (o.min === undefined) delete c.options.scales.x.min; else c.options.scales.x.min = o.min;
+  if (o.max === undefined) delete c.options.scales.x.max; else c.options.scales.x.max = o.max;
+  c.update('none');
+}
+function attachTimeZoom(ch) {
+  const x = ch.options.scales && ch.options.scales.x;
+  if (!x || x.type !== 'time') return ch;   // categorical charts: no zoom
+  const cv = ch.canvas;
+  ch._zoomOrig = { min: x.min, max: x.max };   // undefined = automatic range
+  zoomCharts.set(cv, ch);
+  if (cv._zoomWired) return ch;
+  cv._zoomWired = true;
+  cv.title = 'Wheel: zoom in/out around the cursor | drag: pan | double-click: reset zoom | buttons: + / − / reset';
+  const cur = () => zoomCharts.get(cv);
+  cv.addEventListener('wheel', ev => {
+    const c = cur();
+    if (!c || !c.scales.x || !ev.deltaY) return;
+    const s = c.scales.x;
+    // Use the same chart-area coordinates as pan. Unlike getValueForPixel(),
+    // this cannot abort the zoom when a scale adapter returns no timestamp.
+    const px = ev.clientX - cv.getBoundingClientRect().left;
+    const w = (s.right - s.left) || 1;
+    const ratio = (px - s.left) / w;
+    const f = ev.deltaY < 0 ? 0.67 : 1.5;   // wheel up = in, down = out
+    if (zoomTimeChart(c, f, ratio)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  }, { passive: false });
+  let drag = null;
+  cv.addEventListener('mousedown', ev => {
+    const c = cur();
+    if (!c || !c.scales.x || ev.button !== 0) return;
+    drag = { x: ev.clientX, min: c.scales.x.min, max: c.scales.x.max, moved: false };
+    cv.style.cursor = 'grabbing';
+    ev.preventDefault();
+  });
+  window.addEventListener('mousemove', ev => {
+    const c = cur();
+    if (!drag || !c || !c.scales.x) return;
+    if (Math.abs(ev.clientX - drag.x) > 4) drag.moved = true;
+    const s = c.scales.x;
+    const w = (s.right - s.left) || 1;
+    const dt = (ev.clientX - drag.x) * (drag.max - drag.min) / w;
+    c.options.scales.x.min = drag.min - dt;
+    c.options.scales.x.max = drag.max - dt;
+    c.update('none');
+  });
+  window.addEventListener('mouseup', () => {
+    if (drag) { cv._suppressClick = drag.moved; drag = null; cv.style.cursor = ''; }
+  });
+  // a pan must not be interpreted as a point click (detail view)
+  cv.addEventListener('click', ev => {
+    if (cv._suppressClick) { cv._suppressClick = false; ev.stopPropagation(); ev.preventDefault(); }
+  }, true);
+  cv.addEventListener('dblclick', () => resetTimeZoom(cur()));
+  // Visible controls: useful without a wheel and make the zoom feature discoverable.
+  // They are siblings of the canvas, so their clicks never trigger point selection.
+  const ctl = document.createElement('div');
+  ctl.className = 'zoomCtl';
+  ctl.innerHTML = '<button type="button" data-z="in" title="Zoom in">+</button>'
+    + '<button type="button" data-z="out" title="Zoom out">−</button>'
+    + '<button type="button" data-z="reset" title="Reset zoom">⟲</button>';
+  ctl.addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-z]');
+    if (!b) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const c = cur();
+    if (b.dataset.z === 'reset') resetTimeZoom(c);
+    else zoomTimeChart(c, b.dataset.z === 'in' ? 0.5 : 2, 0.5);
+  });
+  cv.parentNode.appendChild(ctl);
+  cv._zoomCtl = ctl;
+  return ch;
+}
+
 function xOpts() {
   return { type: 'time',
     ticks: { maxRotation: 0, autoSkip: true,
@@ -1321,16 +2027,17 @@ function ttLabel(ctx, emap) {
 // Plot a single register from the detail button
 // quiet = auto-plot from detail(): keep the detail panel untouched, and never
 // touch the live-poll chart (opening a detail while polling leaves it alone)
-async function plotOne(reg, quiet) {
+async function plotOne(reg, quiet, forceDec, forcedCol, period) {
   if (quiet) { if (liveChart) return; }   // hunt charts have their own pane: no conflict anymore
   else { stopPoll(); }   // hunt charts live in their own bottom-left pane
   const fmt = document.getElementById('fFmt').value;
-  const from = document.getElementById('fFrom').value || '';
-  const to = document.getElementById('fTo').value || '';
+  const from = period ? (period.from || '') : (document.getElementById('fFrom').value || '');
+  const to = period ? (period.to || '') : (document.getElementById('fTo').value || '');
   const meta = (rows.find(r => r.register === reg)) || {};
   let col;
-  if (fmt !== 'auto' && fmt !== 'reply') col = fmt;
-  else if (meta.has_fmt) col = 'dec';   // positional decoded value (handles IGN bytes, e.g. c300)
+  if (forcedCol) col = forcedCol;   // explicit encoding from the value-search result
+  else if (fmt !== 'auto' && fmt !== 'reply') col = fmt;
+  else if (forceDec || meta.has_fmt) col = 'dec';   // positional decoded value (handles IGN bytes, e.g. c300)
   else if (meta.fmt) col = meta.fmt;
   else col = fmtCol('auto', meta);
   const colLbl = col === 'dec' ? 'decoded' : col;
@@ -1357,6 +2064,7 @@ async function plotOne(reg, quiet) {
         y: yOpts(data, emap)
       }}
     });
+    attachTimeZoom(chart);
     if (quiet) return;
     detailEl.innerHTML = `<b>Chart</b>: ${reg} (${col}) — ${data.length} points`
       + (data.length ? ' <button onclick="detail(\'' + reg + '\', false, true)" style="padding:2px 10px">↩ Back to detail</button>' : ' (no data)');
@@ -1372,18 +2080,50 @@ let dCache = null;            // last detail payload {reg, d}
 let dOff = 0, dSortKey = '', dSortDir = 1;
 let dFlts = [];               // Excel-like value filters of the history table
 let dFltOpen = false;         // filter form visibility
+let dSaving = false;          // persistent recalculation in progress
 
-async function detail(reg, keepPage, noChart) {
+async function detail(reg, keepPage, noChart, reloadCfg) {
   if (!keepPage) dOff = 0;
   if (!dCache || dCache.reg !== reg) dFlts = [];   // filters belong to one register
   try {
+    if (reloadCfg) document.getElementById('detail').textContent =
+      `⏳ Reloading CSV configuration and recalculating ${reg} from stored replies...`;
     const d = await api({ view: 'detail', reg, limit: DPAGE, offset: dOff * DPAGE,
-                          dfl: dFlts.length ? JSON.stringify(dFlts) : '' });
+                          dfl: dFlts.length ? JSON.stringify(dFlts) : '', reload: reloadCfg ? '1' : '' });
     dCache = { reg, d };
+    // Refresh register metadata before plotting so a newly added/changed CSV
+    // definition also selects the positional decoded series and its new unit.
+    if (reloadCfg && view !== 'stats') await loadData(true);
     renderDetail();
     // opening a register from a table row also plots it on the chart
-    if (!noChart) plotOne(reg, true);
+    if (!noChart) await plotOne(reg, true, reloadCfg);
   } catch (e) { document.getElementById('detail').textContent = 'ERROR: ' + e.message; }
+}
+async function recalcSave(reg) {
+  if (dSaving) return;
+  const total = dCache && dCache.reg === reg ? (dCache.d.nall || 0) : 0;
+  const message = `Update the stored decoded columns and csv_id/enum for ${total} measurements of ${reg} from their replies?\n\n` +
+    'A CSV backup of every changed row is written first. register, timestamp, reply and erreur are preserved.';
+  if (!confirm(message)) return;
+  dSaving = true;
+  const oldButton = document.getElementById('recalcSaveBtn');
+  if (oldButton) oldButton.disabled = true;
+  try {
+    const r = await api({ view: 'recalc_save', reg, confirm: '1' });
+    if (view !== 'stats') await loadData(true);
+    await detail(reg, true, false, false);
+    const el = document.getElementById('busResult');
+    if (el) el.textContent = `✓ ${r.updated} row(s) updated out of ${r.scanned} scanned.` +
+      (r.backup ? ` Backup: ${r.backup}` : ' No backup needed: values were already current.');
+  } catch (e) {
+    const el = document.getElementById('busResult');
+    if (el) el.textContent = 'ERROR: ' + e.message;
+    else document.getElementById('detail').textContent = 'ERROR: ' + e.message;
+  } finally {
+    dSaving = false;
+    const currentButton = document.getElementById('recalcSaveBtn');   // detail() may have recreated it
+    if (currentButton) currentButton.disabled = false;
+  }
 }
 function dPage(delta) {
   if (!dCache) return;
@@ -1442,9 +2182,11 @@ function renderDetail() {
       (dFlts.length && d.nall > d.n ? ` <span style="color:#b45309">(filtered from ${d.nall})</span>` : '') +
       `, page ${dOff + 1}/${pages}
       <button onclick="queryBus('${reg}')" style="padding:2px 10px">📡 Query ebusd</button>
+      <button onclick="detail('${reg}', true, false, true)" style="padding:2px 10px" title="Reload the CSV configuration and recalculate values from stored replies; no database write">🔄 Recalculate</button>
+      <button id="recalcSaveBtn" onclick="recalcSave('${reg}')" style="padding:2px 10px" title="Reload CSV, back up changed rows, then update stored decoded columns from replies" ${dSaving ? 'disabled' : ''}>💾 Recalculate &amp; save</button>
       <button onclick="plotOne('${reg}')" style="padding:2px 10px" title="plot this register on the chart">📈 Plot</button>
       <button onclick="dToggleFilterForm()" title="Excel-like value filter on the history columns">🔍 Filter</button>
-      <span id="busResult" style="font-family:Consolas"></span><br>`;
+      <span id="busResult" style="font-family:Consolas">${d.reloaded ? '<span style="color:#18794e">✓ CSV reloaded; values recalculated from stored replies (database unchanged).</span>' : ''}</span><br>`;
     // value filter form + active filter chips (same operators as the main view)
     html += `<span id="dFilterForm" style="display:${dFltOpen ? 'inline' : 'none'}">
       <select id="dNfCol">
@@ -1567,6 +2309,7 @@ async function plotSel() {
       y: yOpts(datasets.flatMap(d => d.data), enumMerge)
     }}
   });
+  attachTimeZoom(chart);
   document.getElementById('detail').innerHTML = `<b>Chart</b>: ${datasets.map(d => d.label + ' (' + d.data.length + ' pts)').join(', ') || 'no data'}`;
 }
 
@@ -1600,5 +2343,6 @@ async function plotSel() {
   window.addEventListener('pointerup', () => { drag = null; });
 })();
 </script>
+<script src="/hunt_advanced.js"></script>
 </body>
 </html>

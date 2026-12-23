@@ -11,13 +11,25 @@ def connect(timeout=5):
     return socket.create_connection((config.EBUSD_IP, config.EBSD_PORT), timeout=timeout)
 
 
+def read_command(reg):
+    """Builds an ebusd read command for a 1-byte or 2-byte register ID.
+
+    The NN byte is the ID length: 01 for ``00``, 02 for ``0007``. IDs are
+    never zero-padded because padding would change the command semantics.
+    """
+    if not config.RX_ID.match(reg or ""):
+        return ""
+    return "3c2000" + f"{len(reg) // 2:02x}" + reg
+
+
 def read_reg(reg):
-    """Live read of a register via ebusd (hex 3c200002XXXX)."""
-    if not re.match(r"^[0-9a-f]{4}$", reg or ""):
+    """Live read of a register via ebusd (hex 3c200001XX or 3c200002XXXX)."""
+    cmd = read_command(reg)
+    if not cmd:
         return "ERR invalid register"
     try:
         with socket.create_connection((config.EBUSD_IP, config.EBSD_PORT), timeout=2) as s:
-            s.sendall(("hex 3c200002" + reg + "\r\n").encode("ascii"))
+            s.sendall(("hex " + cmd + "\r\n").encode("ascii"))
             s.settimeout(1.5)
             buf = b""
             try:
@@ -67,7 +79,10 @@ def recv_reply(s, reg):
     Returns the last non-empty line ("" if nothing readable).
     Propagates OSError on send (the caller reconnects).
     """
-    s.sendall(f"hex 3c200002{reg}\r\n".encode("ascii"))
+    cmd = read_command(reg)
+    if not cmd:
+        raise ValueError("Invalid register")
+    s.sendall(f"hex {cmd}\r\n".encode("ascii"))
     s.settimeout(0)
     try:
         while s.recv(4096):

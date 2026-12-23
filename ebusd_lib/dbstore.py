@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
 """SQLite access: shared helpers, ad-hoc inserts, dead registers, startup check."""
+import csv
+import datetime
 import json
 import os
+import re
 import sqlite3
 import time
 
 from . import csvconfig
 from .decoding import decode_dump, num_from_reply, reply_kind
 from .logutil import log
-from .paths import DB
+from .paths import DB, BACKUPDIR
 
 
 def connect(timeout=10):
@@ -23,6 +26,97 @@ def db_json(sql, params=()):
     try:
         rows = con.execute(sql, params).fetchall()
         return json.dumps([dict(r) for r in rows], ensure_ascii=False)
+    finally:
+        con.close()
+
+
+# Columns derived from the stored reply/configuration. Register, timestamp,
+# reply and erreur are deliberately excluded: recalculation never rewrites them.
+RECALC_COLS = ("csv_id", "enum", "nn", "ign", "uch", "uch_signed", "bcd",
+               "uin_le", "uin_le_div10", "sin_le", "sin_le_div10", "uin_be",
+               "uin_be_div10", "uin3_le", "uin3_le_div10")
+
+
+def _recalc_values(reg, reply):
+    """Builds the storable decoded values for one existing reply."""
+    d = decode_dump(reply)
+    values = {c: d.get(c, "") for c in RECALC_COLS}
+    values["csv_id"] = csvconfig.CFG_NAME.get(reg, "")
+    values["enum"] = ""
+    cfg = csvconfig.CFG_FMT.get(reg)
+    if cfg and cfg.get("enum"):
+        # Prefer the positional main-field value (leading IGN bytes included),
+        # then fall back to the generic column like insert_measure().
+        v = num_from_reply(reg, reply)
+        if v is None:
+            v = d.get(cfg.get("col") or "", "")
+        try:
+            key = int(float(str(v).strip()))
+            label = cfg["enum"].get(key)
+            if label is not None:
+                # Same "value=label" representation as dump_registres.py.
+                values["enum"] = f"{key}={label}"
+        except (ValueError, TypeError):
+            pass
+    return values
+
+
+def recalculate_register(reg, confirm=False):
+    """Recomputes stored decoded columns from replies for one register.
+
+    A CSV backup of every changed row is written before the UPDATE. The whole
+    operation runs in one IMMEDIATE transaction and targets rows by rowid.
+    Returns a JSON-ready result dict; no exception is raised to the HTTP handler.
+    """
+    if not confirm:
+        return {"error": "Confirmation required for database recalculation."}
+    if not re.match(r"^(?:[0-9a-f]{2}|[0-9a-f]{4})$", reg or ""):
+        return {"error": "Invalid register."}
+    con = sqlite3.connect(DB, timeout=15)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        rows = con.execute(
+            "SELECT rowid AS _rowid, * FROM mesures WHERE register = ?"
+            " AND reply IS NOT NULL AND reply <> '' AND reply NOT LIKE 'ERR%'"
+            " ORDER BY rowid", (reg,)).fetchall()
+        changes = []
+        scanned = 0
+        for row in rows:
+            old = dict(row)
+            new = _recalc_values(reg, old.get("reply"))
+            if not new.get("nn"):
+                continue       # invalid/undecodable reply: preserve the row as-is
+            scanned += 1
+            if any((old.get(c) or "") != (new.get(c) or "") for c in RECALC_COLS):
+                changes.append((old, new))
+        if not changes:
+            con.rollback()
+            return {"ok": True, "scanned": scanned, "updated": 0, "backup": ""}
+
+        os.makedirs(BACKUPDIR, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        filename = f"recalc_{reg}_{stamp}.csv"
+        backup_path = os.path.join(BACKUPDIR, filename)
+        header = list(changes[0][0].keys())
+        with open(backup_path, "w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f, delimiter=";")
+            writer.writerow(header)
+            for old, _new in changes:
+                writer.writerow([old.get(c) for c in header])
+
+        assignments = ",".join(c + "=?" for c in RECALC_COLS)
+        params = [tuple(new[c] for c in RECALC_COLS) + (old["_rowid"],)
+                  for old, new in changes]
+        con.executemany("UPDATE mesures SET " + assignments + " WHERE rowid=?", params)
+        con.commit()
+        log(f"RECALC {reg}: {len(changes)}/{scanned} rows updated; backup {backup_path}")
+        return {"ok": True, "scanned": scanned, "updated": len(changes),
+                "backup": filename}
+    except (OSError, sqlite3.Error) as e:
+        con.rollback()
+        log(f"WARNING: recalculation failed for {reg}: {e}")
+        return {"error": f"Database recalculation failed: {e}"}
     finally:
         con.close()
 

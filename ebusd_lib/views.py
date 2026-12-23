@@ -9,12 +9,23 @@ import re
 import sqlite3
 import time
 
-from . import csvconfig, config, dbstore, ebusd
+from . import csvconfig, config, dbstore, ebusd, huntadv, valuesearch
 from .decoding import (decode_telegram, enum_str, fmt_display, fmt_label,
-                      num_from_reply, reply_kind, val_from_reply)
+                      num_from_reply, raw_mismatch_value, reply_kind, val_from_reply)
 from .filters import (DETAIL_FCOLS, FILT_OPS, FMT_OK, build_where, dflt_match)
 from .logutil import log
 from .paths import DB
+
+
+def _read_values(reg, resp):
+    """Main CSV value for live/read responses, without writing history."""
+    cfg = csvconfig.CFG_FMT.get(reg)
+    return {
+        "value": val_from_reply(reg, resp),
+        "num": num_from_reply(reg, resp),
+        "configured": cfg is not None,
+        "text": bool(cfg and cfg.get("col") == "dec"),
+    }
 
 
 def dispatch(q):
@@ -25,7 +36,11 @@ def dispatch(q):
     if q.get("reg") or q.get("csv"):
         # trace active filters for diagnosis (console + viewer.log)
         log(f"FILTERS view={view} reg={q.get('reg','')!r} csv={q.get('csv','')!r} -> WHERE {w} {params}")
-    if view == "stats":
+    if view == "value_search":
+        # Numeric candidate search over stored values only: read-only SQLite,
+        # no ebusd access and no measurement/hunt writes.
+        out = json.dumps(valuesearch.search(q), ensure_ascii=False)
+    elif view == "stats":
         out = dbstore.db_json(
             "SELECT COUNT(*) n, MIN(timestamp) mn, MAX(timestamp) mx,"
             " SUM(CASE WHEN erreur IS NULL OR erreur = '' THEN 0 ELSE 1 END) nerr"
@@ -36,7 +51,13 @@ def dispatch(q):
         con.row_factory = sqlite3.Row
         tot = con.execute(
             "SELECT COUNT(*) n, MIN(timestamp) mn, MAX(timestamp) mx,"
-            " SUM(CASE WHEN erreur IS NULL OR erreur = '' THEN 0 ELSE 1 END) nerr"
+            " SUM(CASE WHEN erreur IS NULL OR erreur = '' THEN 0 ELSE 1 END) nerr,"
+            # communication errors: ebusd answers starting with ERR
+            # (e.g. 'ERR: no signal' = bus outage, adapter, wiring)
+            " SUM(CASE WHEN coalesce(reply,'') LIKE 'ERR%' THEN 1 ELSE 0 END) ncomm,"
+            # other errors: the erreur column only
+            " SUM(CASE WHEN coalesce(erreur,'') <> '' AND coalesce(reply,'') NOT LIKE 'ERR%'"
+            " THEN 1 ELSE 0 END) nother"
             " FROM mesures").fetchone()
         # register classes, computed like the registers view (whole history):
         # per register: real values vs 0100 replies (dead classification),
@@ -123,6 +144,9 @@ def dispatch(q):
                           "csv_defined": len(csv_all),
                           "csv_never_read": csv_never_read,
                           "hunt": len(hunt), "hist": hist,
+                          "err_comm": tot["ncomm"] or 0,
+                          "err_other": tot["nother"] or 0,
+                          "err_total": (tot["ncomm"] or 0) + (tot["nother"] or 0),
                           "att_hist": att_hist, "varies_hist": varies_hist},
              ensure_ascii=False)
     elif view == "mesures":
@@ -156,23 +180,19 @@ def dispatch(q):
             vp = val_from_reply(reg, r.get("reply"))
             if vp is not None:
                 r["val_dec"] = str(vp)
-            # mismatch: the positional decoded value disagrees with the raw column
-            # of the defined format (e.g. boiler_status: 2=heating vs bcd 102)
+            # mismatch: compare only a raw SQL column that unambiguously represents
+            # the same unscaled field. IGN/bit offsets and dividers can make the
+            # historical raw columns incomparable, which is not a real mismatch.
             r["val_mismatch"] = ""
             if cfg:
-                vm = num_from_reply(reg, r.get("reply"))
                 raw = r.get(cfg["col"])
                 raw = "" if raw in (None, "") else str(raw).strip()
-                if vm is not None and raw != "":
-                    try:
-                        same = abs(float(raw) - float(vm)) < 1e-9
-                    except ValueError:
-                        same = False
-                    if not same:
-                        dec = str(int(vm)) if float(vm).is_integer() else f"{vm:g}"
-                        lbl = r.get("val_dec") or ""
-                        r["val_mismatch"] = dec + (f" ({lbl})" if lbl and lbl != dec else "") \
-                            + f" \u2260 {cfg['col']} {raw}"
+                vm = raw_mismatch_value(reg, r.get("reply"), raw)
+                if vm is not None:
+                    dec = str(int(vm)) if float(vm).is_integer() else f"{vm:g}"
+                    lbl = r.get("val_dec") or ""
+                    r["val_mismatch"] = dec + (f" ({lbl})" if lbl and lbl != dec else "") \
+                        + f" \u2260 {cfg['col']} {raw}"
             # Breakdown: one row per intermediate field (multi-value registers)
             fields = csvconfig.CFG_FIELDS.get(reg, [])
             named = [f for f in fields
@@ -184,6 +204,9 @@ def dispatch(q):
                     if f.get("name") in [nf["name"] for nf in named]:
                         sub = dict(r)
                         sub["sub"] = True
+                        # The warning belongs to the main field only. Do not copy
+                        # it onto unrelated fields decoded from the same telegram.
+                        sub["val_mismatch"] = ""
                         sub["csv_id"] = (r.get("csv_id") or "") + " \u00b7 " + f["name"]
                         v = f.get("value")
                         sub["val_dec"] = "" if v is None else str(v)
@@ -228,10 +251,12 @@ def dispatch(q):
                   " AND coalesce(sin_le_div10,'') = '' AND coalesce(uin_be_div10,'') = ''"
                   f" AND coalesce(uin3_le_div10,'') = '' THEN 1 ELSE 0 END) FILTER (WHERE 1=1{tcond}), 0) n_gap")
         regrows = json.loads(dbstore.db_json(
-            "SELECT register, csv_id, COUNT(*) n, MAX(timestamp) last,"
+            # One row per register, even if its csv_id changed over time
+            # (GROUP BY register, csv_id used to display duplicate registers).
+            "SELECT register, MAX(csv_id) csv_id, COUNT(*) n, MAX(timestamp) last,"
             + dsql + "," + gapsql +
             " FROM mesures WHERE " + w +
-            " AND (erreur IS NULL OR erreur = '') GROUP BY register, csv_id",
+            " AND (erreur IS NULL OR erreur = '') GROUP BY register",
             # placeholder order = text order: the FILTER (>= mv) placeholders
             # come first (inside the SELECT), the WHERE w params after
             ts * (len(regcols) + 1) + list(params)))
@@ -384,6 +409,10 @@ def dispatch(q):
     elif view == "csvids":
         out = dbstore.db_json("SELECT DISTINCT csv_id FROM mesures"
                               " WHERE csv_id IS NOT NULL AND csv_id <> '' ORDER BY csv_id")
+    elif view.startswith("ha_"):
+        # Advanced event-driven hunt: sessions, observations, managed dumps
+        # and heuristic correlation. The module never updates mesures.
+        out = json.dumps(huntadv.handle(view, q), ensure_ascii=False)
     elif view == "hunt_list":
         # registers currently hunted (source of truth: sqlite, shared with --hunt)
         out = json.dumps(dbstore.hunt_list())
@@ -398,21 +427,23 @@ def dispatch(q):
             out = json.dumps({"resp": "ERR invalid command", "cmd": cmd})
     elif view in ("hunt_add", "hunt_remove"):
         reg = (q.get("reg") or "").strip().lower()
-        if re.match(r"^[0-9a-f]{4}$", reg):
+        if config.RX_ID.match(reg):
             (dbstore.hunt_add if view == "hunt_add" else dbstore.hunt_remove)(reg)
         out = json.dumps(dbstore.hunt_list())
     elif view == "read":
-        # Immediate register read on the ebusd bus, with field decoding
+        # Immediate register read on the ebusd bus, with field decoding.
+        # record=0 is the live-poll variant: same decoding, no history write.
         reg = q.get("reg", "")
-        if re.match(r"^[0-9a-f]{4}$", reg):
+        if config.RX_ID.match(reg):
             resp = ebusd.read_reg(reg)
+            values = _read_values(reg, resp)
             if resp.startswith("ERR"):
-                out = json.dumps({"resp": resp, "fields": []})
+                out = json.dumps({"resp": resp, "fields": [], **values})
             else:
                 flds = decode_telegram(resp, csvconfig.CFG_FIELDS.get(reg, []))
-                # Added to history (same decoding as the dump)
-                inserted = dbstore.insert_measure(reg, resp)
-                out = json.dumps({"resp": resp, "inserted": inserted,
+                inserted = (dbstore.insert_measure(reg, resp)
+                            if q.get("record", "1") != "0" else False)
+                out = json.dumps({"resp": resp, "inserted": inserted, **values,
                                   "fields": [{"name": f["name"], "typ": f["typ"],
                                               "div": f["div"], "unit": f["unit"],
                                               "value": f["value"]} for f in flds]},
@@ -420,17 +451,38 @@ def dispatch(q):
             log(f"READ {reg} -> {resp}" + (" (+ history)" if not resp.startswith("ERR") and out and '"inserted": true' in out else ""))
         else:
             out = json.dumps({"resp": "ERR invalid register", "fields": []})
+    elif view == "recalc_save":
+        # Persistent counterpart of the detail view's display-only Recalculate.
+        # Requires an explicit confirmation and reloads the current CSV first.
+        reg = (q.get("reg") or "").strip().lower()
+        if q.get("confirm") != "1":
+            out = json.dumps({"error": "Confirmation required for database recalculation."})
+        elif not config.RX_ID.match(reg):
+            out = json.dumps({"error": "Invalid register."})
+        elif not csvconfig.load_all():
+            out = json.dumps({"error": "CSV reload failed; the database was not changed."})
+        else:
+            out = json.dumps(dbstore.recalculate_register(reg, confirm=True), ensure_ascii=False)
     elif view == "detail":
-        out = view_detail(q, w, params)
+        if q.get("reload") == "1":
+            # Re-read both CSV files, then decode the stored replies again with
+            # the new definitions. No measurement is inserted or updated.
+            if not csvconfig.load_all():
+                out = json.dumps({"error": "CSV reload failed; the previous configuration was kept."})
+            else:
+                log(f"CSV RELOAD before detail {q.get('reg', '')}: values recalculated from stored replies")
+                out = view_detail(q, w, params)
+        else:
+            out = view_detail(q, w, params)
     elif view == "serie":
         reg, col = q.get("reg", ""), q.get("col", "")
-        if re.match(r"^[0-9a-f]{4}$", reg) and col in FMT_OK:
+        if config.RX_ID.match(reg) and col in FMT_OK:
             out = dbstore.db_json("SELECT timestamp ts, " + col + " y FROM mesures"
                                   " WHERE register = ? AND " + w + " ORDER BY timestamp",
                                   [reg] + params)
             npts = len(json.loads(out))
             log(f"TRACE register {reg} column {col}: {npts} points [{params[0]} .. {params[1]}]")
-        elif re.match(r"^[0-9a-f]{4}$", reg) and col == "dec":
+        elif config.RX_ID.match(reg) and col == "dec":
             # positional decoded value (handles IGN bytes before the field,
             # e.g. c300 pump_current_modulation absent from raw columns)
             con = sqlite3.connect(DB, timeout=10)
@@ -451,7 +503,8 @@ def dispatch(q):
             emap = None
             if cfg and cfg.get("enum"):
                 emap = {str(k): v for k, v in cfg["enum"].items()}
-            out = json.dumps({"pts": pts, "enum": emap}, ensure_ascii=False)
+            out = json.dumps({"pts": pts, "enum": emap,
+                              "text": bool(cfg and cfg.get("col") == "dec")}, ensure_ascii=False)
             log(f"TRACE register {reg} column dec: {len(pts)} points [{params[0]} .. {params[1]}]")
         else:
             out = "[]"
@@ -481,7 +534,7 @@ def view_detail(q, w, params):
                      and it.get("o") in FILT_OPS]
     except (ValueError, TypeError):
         dflts = []
-    if not re.match(r"^[0-9a-f]{4}$", reg):
+    if not config.RX_ID.match(reg):
         return '{"n":0,"fields":[],"rows":[]}'
     nall = json.loads(dbstore.db_json("SELECT COUNT(*) n FROM mesures"
                                       " WHERE register = ?", (reg,)))[0]["n"]
@@ -551,5 +604,6 @@ def view_detail(q, w, params):
             for f in decoded]
     return ('{"n":' + str(n)
             + ',"nall":' + str(nall)
+            + ',"reloaded":' + ('true' if q.get("reload") == "1" else 'false')
             + ',"fields":' + json.dumps(flds, ensure_ascii=False)
             + ',"rows":' + rows + "}")

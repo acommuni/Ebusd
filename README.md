@@ -12,7 +12,7 @@ confirmed by a single read on this boiler.
 | Purpose | Read registers on the bus through ebusd and store everything | Explore, validate and interrogate, in the browser |
 | Main functions | Full audit of the address ranges; restricted modes (CSV only, explicit list, registers in error, live registers, **hunt list**); every answer decoded in all plausible formats (UCH, BCD, UIN/SIN LE/BE, /10 variants) and stored in SQLite + CSV logs; dead-register detection, error tracking, cycle/time summaries | Four views (Measurements, Registers, 🎯 Hunt, 📊 Stats) with column filters, sort, pagination; per-register detail (CSV definitions, decoded fields, IEEE754 trials, history); main chart + live poll of one register; **Hunt mode**: grouped charts by unit/scale, poll with max duration, list stored in SQLite, dumpable from the command line; direct ebusd queries (probe, read) recorded in the history |
 | Typical use | `dump_registres.bat` for hours in the background, `dump_alive.bat` to skip dead addresses, `dump_hunt.bat` to watch a specific list | `viewer.bat` then http://localhost:8787: filter what the dump collected, validate registers during real events (heating cycle, DHW draw), document them in the CSV |
-| Writes | SQLite database + `logs/dump_*.csv` | nothing but the database (hunt list, probed/queried measurements) |
+| Writes | SQLite database + `logs/dump_*.csv` | SQLite database (hunt list, advanced-hunt sessions/candidates, probed/queried measurements, confirmed historical recalculation and confirmed dumps) + recalculation backups in `data/backup/` and dump logs in `logs/` |
 
 Both share the same configuration (`ebusd.conf.yaml`), the same SQLite
 database and the same decoding rules (the ebusd CSV definitions), so a
@@ -47,8 +47,9 @@ pure TCP client of ebusd (default port 8888).
 
 Vocabulary used throughout this README:
 
-- **register**: a 4 hex-digit address readable on the bus (e.g. `6847`
-  the flame power, `7647` the outside temperature);
+- **register**: a 2 or 4 hex-digit address readable on the bus (e.g. `6847`
+  the flame power, `7647` the outside temperature, `00` a short timer ID).
+  Short IDs are never zero-padded: `00` and `0000` are different commands;
 - **csv_id**: the human name of a register, given by the ebusd CSV
   definitions (`mira_master_20260307/mira_c_green_custom.csv`, derived
   from Yard's Mira C Green work and adapted to the Serelia Green). A
@@ -76,8 +77,8 @@ viewer.bat                                    # open http://localhost:8787
 | `ebusd.conf.yaml` | **Central configuration**: ebusd IP/port, viewer port, audit ranges, CSV paths, dump options (ignored by git: contains the local IP) |
 | `ebusd.conf.example.yaml` | Configuration template to copy as `ebusd.conf.yaml` (masked IP, safe to commit). If no `ebusd.conf.yaml` exists, the dump and the viewer offer at startup to create it interactively from this template: the ebusd IP must be entered (mandatory), the port defaults to 8888 |
 | `mira_master_20260307/` | ebusd CSV definitions: `mira_c_green_custom.csv` (registers) + `_templates.csv` (onoff, boiler_status... templates) |
-| `data/` | SQLite database (`dump_registres.sqlite`), live-register lists (`sweep*.csv`), CSV dumps |
-| `logs/` | Timestamped dumps (`dump_registres_*.csv`, `dump_erreurs_*.csv`) and viewer log (`viewer.log`) |
+| `data/` | SQLite database (`dump_registres.sqlite`), live-register lists (`sweep*.csv`), CSV dumps and recalculation backups (`backup/`) |
+| `logs/` | Timestamped dumps (`dump_registres_*.csv`, `dump_erreurs_*.csv`), advanced-hunt dump logs (`hunt_dump_*.log`) and viewer log (`viewer.log`) |
 | `tools/sqlite3.exe` | SQLite binary for the dump (the Python viewer uses the stdlib module) |
 | `archive/powershell/` | Archived legacy PowerShell scripts (`viewer.ps1`, `sweep*.ps1`...) |
 | `correlate_unknowns.py` | Correlation analysis of unknown registers |
@@ -100,6 +101,7 @@ arguments). The `.sh` files need `chmod +x *.sh` once (or run them with
 | `dump_errors` | Only the registers that went in error (`dump_erreurs_*.csv`, `--errors-only`) |
 | `dump_live` | Intersection of the audit ranges with registers that already answered in the database (`--live-only`, no dead address) |
 | `dump_least` | Full dump, **least-read first** (`--least-first`): each cycle dumps only the registers whose attempt count is the smallest in the database (all the never-read ones first, then all the 1-attempt ones, ...; register order kept within each group). The level is recomputed at each cycle, so never/rarely tried registers are covered first |
+| `clean_errors` | Lists the **communication errors** stored in the database (`erreur` non-empty or `reply` starting with `ERR`, e.g. `ERR: no signal`): counts by message and by register, optional period filter (`--from`/`--to`). `--clean` deletes them after writing a CSV backup in `logs/` (confirmation asked, `--yes` skips it, `--dry-run` only shows) |
 | `make_package` | Builds a **self-contained zip** (`dist/ebusd-audit_vX.Y_YYYYMMDD.zip`): code, wrappers, viewer + assets, the ebusd CSV definitions, README + CHANGELOG and the example config. Personal data (`ebusd.conf.yaml`, `data/`, `logs/`, archives, temp files, caches) is never included. The version comes from `ebusd_lib/version.py` (single source of truth: `APP_NAME`, `VERSION`, `RELEASE_DATE`); update it when releasing, then add the entry to `CHANGELOG.md` |
 
 Common usage pattern (all dump scripts):
@@ -123,6 +125,8 @@ SQLite setup, connection, eBUS wait, CSV/SQLite flush, per-range breakdown).
 |---|---|
 | `viewer.bat` / `viewer.sh` | Starts `viewer.py`: local HTTP viewer (Python 3 stdlib, no dependency), opens `http://localhost:8787/` |
 | `test_decode.bat` / `test_decode.sh` | Decoding test suite (69 vectors taken from the official ebusd tests `test_data.cpp`, 0 failure expected) |
+| `test_huntadv.bat` / `test_huntadv.sh` | Advanced-hunt synthetic tests on a temporary SQLite database; no bus or real measurement database access |
+| `test_viewer_compat.bat` / `test_viewer_compat.sh` | Short-ID, textual-field and viewer API tests on temporary CSV/SQLite files with a mocked socket; no bus or real data access |
 
 ## Command-line parameters (`dump_registres.py`)
 
@@ -136,6 +140,7 @@ duration). Full list:
 | `--exclude-dead` | Skip unimplemented registers: never answered a real value AND at least `dump.dead_count` "0100" answers. Needs a previous dump in the database |
 | `--csv-only` | Read only the registers defined in the config CSV |
 | `--list` | Read only the registers from the `dump: registers:` section of `ebusd.conf.yaml` |
+| `--hunt` | Read only the working list stored in the database `hunt` table |
 | `--errors-only` | Read only the registers that went in error in `dump_erreurs_*.csv` |
 | `--errors-window H` | Window in hours of `dump_erreurs` files considered by `--errors-only` (default 24) |
 | `--live-only` | Intersection of the audit ranges with registers that already answered (DISTINCT register in the database: no dead address) |
@@ -190,7 +195,8 @@ Then open `http://localhost:8787/` (opened automatically). Ctrl+C to stop.
 Optional, verify the decoding:
 
 ```
-test_decode.bat    # 69 tests taken from test_data.cpp (official ebusd), 0 failure expected
+test_decode.bat          # 69 tests taken from test_data.cpp (official ebusd), 0 failure expected
+test_viewer_compat.bat   # short IDs, HEX:12 timers, date/time fields and live API, synthetic only
 ```
 
 ### 3. Explore
@@ -220,11 +226,20 @@ indented under their parent when "Sub" is checked; the parent register stays bol
 
 **Detail** (single click on a row): the register's view. All CSV definitions with
 multi-field decoding of complex telegrams (e.g. `6475`), per-field values, units,
-IEEE754 float trials, then the history with its own filters. From any chart,
+IEEE754 float trials, then the history with its own filters. After editing the CSV
+configuration, **🔄 Recalculate** reloads the CSV/templates and decodes the stored
+`reply` values again, then refreshes the table and chart; it does not rewrite the
+database. **💾 Recalculate & save** additionally updates the historical decoded
+columns and `csv_id`/`enum` after confirmation. It writes a CSV backup of every
+changed row in `data/backup/` first, updates rows by `rowid` in one transaction,
+and preserves `register`, `timestamp`, `reply` and `erreur`. From any chart,
 clicking a line/point opens this view for the matching register.
 
 **Chart / Live**: double-click rows to select them, then "Plot selection".
 🔴 Live polls a single register through ebusd, from 0.5 s to 60 s.
+On every time chart (main chart, live, hunt groups): **mouse wheel zooms in/out
+around the cursor**, **drag pans** the time window, **double-click resets** the
+full range (hover the chart for the reminder tooltip).
 
 **🎯 Hunt**: the working list for register *validation*: the registers you want
 to observe together during a specific event (heating cycle, DHW draw, night
@@ -257,6 +272,50 @@ setback...).
 - **1×**: single immediate round on the whole hunt list (no periodic poll),
   with a progress bar showing the registers read in the current cycle. The
   progress bar is also displayed during a normal poll.
+
+**🧪 Advanced event hunt** (button at the bottom of the Hunt bar): connects
+real-world actions to the recorded history. Create a session, then:
+
+1. **Add timestamped events**: open tap, open second tap, close tap, heating
+   on/off, temperature setpoint change, or note/other event. The structured type
+   drives the correlation; the free description is kept as evidence for the user.
+2. **Add manual observations**: value seen on the boiler display or Expert HD,
+   with timestamp, label, unit, source and optional numeric tolerance. Text
+   values such as `on` are matched against decoded enum labels.
+3. **Start a dump** of the current Hunt list, the CSV registers, or the live
+   registers within the audit ranges. Both browser and server require explicit
+   confirmation: this reads the bus and inserts new measurements. Runs can be
+   stopped from the same viewer instance; logs are written to
+   `logs/hunt_dump_<id>_<timestamp>.log`.
+4. **Analyze** existing measurements over all registers, the Hunt list or the
+   CSV registers. Before/after windows and the observation window are adjustable.
+   The scan covers the generic decoded columns, the positional `dec` value and
+   named CSV subfields. It compares robust medians, rewards repeated events and
+   opposite open/close directions, and checks numeric/enum observations. Known
+   incompatible units reject a numeric coincidence. More than 300,000 usable
+   rows in the window fails closed; shorten the session or windows instead of
+   silently sampling the data.
+5. **Inspect candidates**: each result identifies the candidate register/channel,
+   a **potential measurement** inferred from manual observation labels and
+   structured events, and its **CSV configuration**. Existing definitions show
+   their exact source row and field block; supported generic decodings produce a copyable draft
+   full row with its sample reply and payload evidence. Ambiguous, big-endian or
+   insufficiently evidenced channels remain marked `manual` instead of receiving
+   an invented configuration. Drafts are never written to the CSV automatically.
+   Plot the channel with event/observation markers, read the evidence and
+   equivalent decodings, add the register to Hunt, or mark the candidate
+   confirmed/rejected. These statuses survive later analyses.
+
+The analysis itself never updates `mesures`; only a confirmed dump adds new
+measurements. Sessions, events, observations, runs and candidate validations
+live in dedicated `hunt_*` tables. Scores are **heuristic clues, not proof**:
+scanning many registers increases false positives, and several decodings of the
+same telegram can be equivalent. Validate every candidate on the boiler. The
+measurement label is a hypothesis based on the observation label or structured
+event type, not proof of the physical quantity; its confidence is displayed
+separately from the correlation score. Free text descriptions are not
+interpreted by NLP; use the structured event types and manual observations for
+the correlation.
 
 **📊 Stats**: the health check of the whole audit, on one screen. The main
 chart becomes an **histogram of the measurements over time** (one bar per hour
@@ -324,20 +383,31 @@ Every element of the blue bar at the top applies to the active view
 
 The viewer never talks to the eBUS wire itself: its Python server opens a
 TCP connection to ebusd and sends `hex` commands. Four ways to interrogate
-the bus from the browser, all recorded into the database (a manual query
-also feeds the tables and charts):
+the bus from the browser. Manual queries and hunt polls are recorded into
+the database; the repeated Live poll uses `record=0` and does not write history:
 
 | Control | What it does |
 |---|---|
 | **📡 Query ebusd** (detail panel of a register) | Immediate read of the open register on the bus. The raw hex answer and the decoded fields (name, value, unit) are shown next to the button, and the answer is inserted into the history. |
-| **🔎 probe + Query** (top bar, or Enter in the field) | Same immediate read, for *any* register, even one that has no measurement yet: the quick way to test an address discovered in an audit. Accepts a plain hex ID (`63a2`) or a full hex command (`3c20010263a2`, `hex 3c 2001 02 6226`) sent raw to ebusd. Invalid/absent answers are reported as such. |
-| **🔴 Live** (top bar) | Polls one register repeatedly (0.5 s to 60 s), shows the live value in an orange banner and draws the points in the main chart. ⏹ stops it. |
+| **🔎 probe + Query** (top bar, or Enter in the field) | Same immediate read, for *any* register, even one that has no measurement yet: the quick way to test an address discovered in an audit. Accepts a plain hex ID (`00`, `63a2`) or a full hex command (`3c20010263a2`, `hex 3c 2001 02 6226`) sent raw to ebusd. Invalid/absent answers are reported as such. |
+| **🔴 Live** (top bar) | Polls one register repeatedly (0.5 s to 60 s), shows the main CSV value in an orange banner and draws numeric points in the main chart. Text values such as timer programs are displayed without invented numeric points. ⏹ stops it. |
 | **▶ Poll hunt** (Hunt bar) | Polls the whole hunt list sequentially (1 to 30 s, maximum duration 10 min by default), draws the grouped hunt charts and records every answer in the history. |
 
-Under the hood the server sends `hex 3c 2000 02 XXXX` over TCP: a poll
-request to circuit `3c` (the boiler), read command `2000`, 2 data bytes,
-then the register address. ebusd answers with the raw telegram, which the
-server decodes with the CSV definitions (and stores all format variants).
+Under the hood the server sends `hex 3c 2000 NN <ID>` over TCP: a poll
+request to circuit `3c` (the boiler), read command `2000`, then the register
+address. `NN` is the ID length in bytes: `01` for a short ID such as `00`
+(`3c20000100`) and `02` for a long ID such as `0007` (`3c2000020007`).
+ebusd answers with the raw telegram, which the server decodes with the CSV
+definitions (and stores all format variants).
+
+Positional CSV decoding covers numeric fields, bit fields, ignored bytes and
+the textual types used by the Mira definitions: `HEX:n` (spaced hex octets),
+`HTM`/`VTM` (`hh:mm`), `HDA`/`HDA:3` (`dd.mm.yyyy`) and `TTM` (`hh:m0`).
+A textual field can be the main displayed value in Registers, Measurements,
+Detail and Live. It remains text and is not plotted as a numeric series.
+A non-bit field after a bit field, including `IGN`, starts at the next byte.
+These representations follow the official
+[ebusd built-in data types](https://github.com/john30/ebusd/wiki/4.3.-Builtin-data-types).
 
 Outside the viewer, ebusd stays reachable on the same socket, which is
 what the manual validation commands use:
@@ -346,7 +416,8 @@ what the manual validation commands use:
 telnet 192.168.1.35 8888
 info                              # daemon version, adapter signal state
 find                              # devices seen on the bus
-hex 3c 2000 02 6847               # raw read of one register (same as the viewer)
+hex 3c 2000 02 6847               # raw read of one 2-byte register (same as the viewer)
+hex 3c 2000 01 00                 # raw read of one 1-byte timer register
 hex 3c 2001 02 6126               # read + min/max bounds of a parameter
 ```
 
@@ -381,6 +452,11 @@ uin3_le_div10, erreur`
 All decoded columns are kept: the correct format is decided at display time
 (a CSV definition is sometimes only known after the fact).
 
+The existing `hunt` table stores the working register list. Advanced event hunt
+adds `hunt_sessions`, `hunt_events`, `hunt_observations`, `hunt_runs` and
+`hunt_candidates` on first use. These tables are separate from `mesures`;
+candidate confirmation/rejection does not alter the measurement history.
+
 ## Code layout (Python)
 
 The logic is split into coherent modules in the `ebusd_lib/` package, shared by
@@ -394,7 +470,8 @@ the dump and the viewer; `viewer.py` and `dump_registres.py` are thin entry poin
 | `ebusd_lib/csvconfig.py` | Config CSV + templates -> field definitions (`CFG_FMT`, `CFG_FIELDS`, `CFG_NAME`, `CFG_TPL`) |
 | `ebusd_lib/decoding.py` | Multi-format decoding: raw columns, full telegrams, `reply_kind`, display helpers |
 | `ebusd_lib/ebusd.py` | ebusd TCP client: live read + frame-safe reply read |
-| `ebusd_lib/dbstore.py` | SQLite access: `db_json`, ad-hoc inserts, dead registers, startup check |
+| `ebusd_lib/dbstore.py` | SQLite access: `db_json`, ad-hoc inserts, dead registers, startup check, confirmed historical recalculation |
+| `ebusd_lib/huntadv.py` | Advanced-hunt sessions, events, observations, managed dumps and heuristic correlation |
 | `ebusd_lib/filters.py` | SQL WHERE construction + Excel-like filters |
 | `ebusd_lib/reglist.py` | Register list construction for the dump (sweep/CSV/audit/errors) |
 | `ebusd_lib/views.py` | `/data` JSON views (stats, mesures, registres, detail, serie...) |
@@ -406,8 +483,14 @@ the dump and the viewer; `viewer.py` and `dump_registres.py` are thin entry poin
 - `GET /data?view=stats|mesures|registres|detail|serie&...`: **parameterized** SQLite queries
   (never SQL concatenated with user data), `LIMIT/OFFSET` pagination,
   filters validated by regex (dates `YYYY-MM-DDTHH:MM`, hex patterns, culture-invariant numbers);
-- `GET /poll?reg=XXXX`: live read through the ebusd TCP (`hex 3c200002XXXX`);
-- Chart.js assets served locally (`viewer_assets/`), no CDN or external network;
+- `GET /data?view=read&reg=00&record=0`: decoded live read through ebusd TCP,
+  without a history write; manual reads omit `record=0` and are recorded.
+  `GET /poll?reg=XXXX` remains as the legacy raw-text live endpoint;
+- `GET /data?view=ha_*`: advanced-hunt session/event/observation APIs, candidate
+  validation, analysis/series and confirmed dump management; dump start/stop
+  also requires `confirm=1` server-side;
+- `viewer/hunt_advanced.js` and Chart.js assets served locally, no CDN or
+  external network;
 - database opened in **WAL** mode (viewer reads concurrent with dump writes),
   indexes `mesures(register, timestamp)` and `mesures(timestamp)` created at startup;
 - logging to console + `logs/viewer.log`: every chart trace and live read.

@@ -24,7 +24,7 @@ AUDIT_RANGES = None  # conf: audit.ranges -> ["0000-0fff", ...]
 CFG_CSV = None
 CFG_TPLF = None
 DUMP_LIST = None     # explicit dump registers (conf: dump.registers)
-RX_ID = re.compile(r"^[0-9a-f]{4}$")
+RX_ID = re.compile(r"^(?:[0-9a-f]{2}|[0-9a-f]{4})$")
 
 _conf = os.path.join(BASE, "ebusd.conf.yaml")
 CONF_SRC = "ebusd.conf.yaml" if os.path.exists(_conf) else "fallback values"

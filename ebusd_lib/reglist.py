@@ -16,7 +16,7 @@ import sys
 from . import config
 from .paths import BASE, DB, LOGDIR
 
-RX_ID = re.compile(r"^[0-9a-f]{4}$")
+RX_ID = config.RX_ID
 RX_ENUM = re.compile(r"^(\d+=[^;=]+)(;\d+=[^;=]+)*;?$")
 DEFAULT_RANGES = [(0x0000, 0x0fff), (0x4000, 0x4fff), (0x5000, 0x5fff),
                    (0x6000, 0x6fff), (0x7000, 0x7fff)]

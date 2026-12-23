@@ -18,7 +18,6 @@ Ctrl+C for a clean stop (the current cycle is saved in batches of 100).
 """
 import argparse
 import os
-import re
 import sqlite3
 import sys
 import time
@@ -29,7 +28,7 @@ from ebusd_lib import config, dbstore, ebusd, reglist
 from ebusd_lib.decoding import decode
 from ebusd_lib.paths import BASE, DB, LOGDIR, clean_pycache
 
-RX_ID = re.compile(r"^[0-9a-f]{4}$")
+RX_ID = config.RX_ID
 
 
 def log(msg):

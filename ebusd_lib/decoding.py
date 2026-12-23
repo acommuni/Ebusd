@@ -106,7 +106,7 @@ def fmt_label(cfg):
     """Format label: column + divider."""
     if not cfg or not cfg.get("col"):
         return ""
-    s = cfg["col"]
+    s = (cfg.get("typ") or "dec") if cfg["col"] == "dec" else cfg["col"]
     if cfg.get("div") and cfg["div"] != 1:
         s += "/" + (str(int(cfg["div"])) if cfg["div"] == int(cfg["div"]) else str(cfg["div"]))
     return s
@@ -142,8 +142,8 @@ def num_from_reply(reg, reply):
     Used by charts: c300 (IGN:1+UCH) has its value in no raw column."""
     fields = csvconfig.CFG_FIELDS.get(reg, [])
     cfg = csvconfig.CFG_FMT.get(reg)
-    if not cfg or not reply:
-        return None
+    if not cfg or not reply or cfg.get("col") == "dec":
+        return None                       # textual main fields never become chart numbers
     idx = cfg.get("idx")
     if idx is None or idx >= len(fields):
         return None
@@ -160,11 +160,70 @@ def num_from_reply(reg, reply):
     return None
 
 
+def raw_mismatch_value(reg, reply, raw):
+    """Returns the unscaled main value when it disagrees with an aligned raw column.
+
+    Dump columns have fixed payload positions: UCH/BCD start at byte 0, while
+    UIN/SIN/U3N start at byte 1. Fields after IGN or bits, incompatible types
+    or widths, and multi-byte BCD values (different byte order in the dump)
+    have no unambiguous raw-column counterpart. In those cases this returns
+    None instead of reporting a misleading mismatch.
+    """
+    fields = csvconfig.CFG_FIELDS.get(reg, [])
+    cfg = csvconfig.CFG_FMT.get(reg)
+    if not cfg or not reply or raw in (None, ""):
+        return None
+    idx = cfg.get("idx")
+    if idx is None or idx >= len(fields):
+        return None
+    dec = decode_telegram(reply, fields)
+    if idx >= len(dec):
+        return None
+    field = dec[idx]
+    base = field.get("base")
+    offset = field.get("offset")
+    size = field.get("size")
+    value = field.get("base_num")
+    if base is None or offset is None or size is None or value is None:
+        return None
+
+    hx = "".join(str(reply).split())
+    if not re.match(r"^[0-9a-f]+$", hx) or len(hx) < 2 or len(hx) % 2:
+        return None
+    b = [int(hx[i:i + 2], 16) for i in range(0, len(hx), 2)]
+    data_len = len(b[1:1 + b[0]])
+    expected = {
+        "uch": ({"UCH"}, 0, 1),
+        "bcd": ({"BCD", "PIN"}, 0, data_len),
+        "uin_le": ({"UIN"}, 1, 2),
+        "sin_le": ({"SIN"}, 1, 2),
+        "uin3_le": ({"U3N"}, 1, 3),
+    }.get(cfg.get("col"))
+    if expected is None:
+        return None
+    bases, expected_offset, expected_size = expected
+    if base not in bases or offset != expected_offset or size != expected_size:
+        return None
+    # decode_dump joins BCD bytes in wire order, while positional BCD decoding
+    # is little-endian. Only single-byte BCD values have the same meaning.
+    if base == "BCD" and size != 1:
+        return None
+    try:
+        raw_num = float(str(raw).strip())
+        value_num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if abs(value_num - raw_num) < 1e-9:
+        return None
+    return value
+
+
 def decode_telegram(reply, fields):
     """Decodes a hex telegram field by field (complex multi-value blocks).
     ebusd types (official doc): IGN = ignored data (n bytes, not bits);
     BCD:n = n BCD bytes; UIN/SIN = 2 bytes; U3N/S3N = 3 bytes; ULG/SLG = 4 bytes;
-    BI0-BI7 = bits."""
+    BI0-BI7 = bits; HEX:n = n bytes as spaced hex; HTM/VTM = hh:mm;
+    HDA[:3] = dd.mm.yyyy; TTM = truncated time as hh:m0."""
     out = []
     hx = "".join((reply or "").split())
     if not re.match(r"^[0-9a-f]+$", hx) or len(hx) < 2:
@@ -185,6 +244,9 @@ def decode_telegram(reply, fields):
             out.append({**f, "value": None})
             continue
         base, n = m.group(1), m.group(2)
+        if bit and not re.match(r"^BI[0-7]$", base):  # byte alignment after bit fields
+            pos += 1
+            bit = 0
         if base == "IGN":
             # ignored data: n bytes to skip (1 by default), no value
             ln = int(n) if n else 1
@@ -210,9 +272,6 @@ def decode_telegram(reply, fields):
             else:
                 bit = 1               # shared byte: the next byte field skips it
             continue
-        if bit:            # byte alignment after bit fields
-            pos += 1
-            bit = 0
         if base in ("UCH", "SCH", "D1B", "D1C"):
             ln = 1
         elif base in ("BCD", "HCD"):
@@ -225,6 +284,17 @@ def decode_telegram(reply, fields):
             ln = 3                      # 3-byte little-endian integers (ebusd datatype.h)
         elif base in ("ULG", "SLG"):
             ln = 4
+        elif base == "HEX":
+            ln = int(n) if n else 1
+        elif base in ("HTM", "VTM"):
+            ln = 2                  # hours/minutes, in the order given by the type
+        elif base == "HDA":
+            ln = int(n) if n else 4  # HDA:3 excludes the weekday byte
+            if ln not in (3, 4):
+                out.append({**f, "value": None})
+                continue
+        elif base == "TTM":
+            ln = 1                  # 6 units of 10 minutes per hour
         else:
             out.append({**f, "value": None})
             continue
@@ -232,7 +302,23 @@ def decode_telegram(reply, fields):
             out.append({**f, "value": None})
             continue
         chunk = data[pos:pos + ln]
-        if base in ("UCH", "D1C"):
+        if base == "HEX":
+            val = " ".join(f"{byte:02x}" for byte in chunk)
+        elif base in ("HTM", "VTM"):
+            hour, minute = ((chunk[0], chunk[1]) if base == "HTM"
+                            else (chunk[1], chunk[0]))
+            val = (f"{hour:02d}:{minute:02d}"
+                   if 0xff not in chunk and hour <= 24 and minute <= 59
+                   and (hour < 24 or minute == 0) else None)
+        elif base == "HDA":
+            day, month, year = chunk[0], chunk[1], 2000 + chunk[-1]
+            val = (f"{day:02d}.{month:02d}.{year:04d}"
+                   if 0xff not in chunk and 1 <= day <= 31 and 1 <= month <= 12 else None)
+        elif base == "TTM":
+            hour, minute = chunk[0] // 6, (chunk[0] % 6) * 10
+            val = (f"{hour:02d}:{minute:02d}"
+                   if chunk[0] not in (0x90, 0xff) and hour <= 24 else None)
+        elif base in ("UCH", "D1C"):
             val = chunk[0]
         elif base in ("SCH", "D1B"):
             val = chunk[0] - 256 if chunk[0] > 127 else chunk[0]
@@ -257,6 +343,10 @@ def decode_telegram(reply, fields):
         else:               # UIN, ULG, U3N: little-endian
             val = int.from_bytes(bytes(chunk), "little")
         pos += ln
+        base_num = val       # unscaled numeric value, before dividers and enum labels
+        if base in csvconfig.TEXT_TYPES:
+            out.append({**f, "value": val, "raw_num": None})
+            continue
         # divider (ebusd semantics): > 1 -> division; < 0 -> multiply by -div
         if f.get("div"):
             if f["div"] > 1:
@@ -275,5 +365,6 @@ def decode_telegram(reply, fields):
                 shown = lbl if lbl is not None else val
             except (ValueError, TypeError):
                 pass
-        out.append({**f, "value": shown, "raw_num": val})
+        out.append({**f, "value": shown, "raw_num": val, "base_num": base_num,
+                    "base": base, "offset": pos - ln, "size": ln})
     return out
