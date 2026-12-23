@@ -65,6 +65,11 @@ def main():
     ap.add_argument("--live-only", action="store_true",
                     help="intersection of audit ranges with registers that already answered "
                          "(DISTINCT in the database: no dead address)")
+    ap.add_argument("--least-first", action="store_true",
+                    help="one attempt level per cycle: read only the registers with the "
+                         "smallest attempt count in the database (all the never-read ones "
+                         "first, then all the 1-attempt ones, ...; register order kept "
+                         "within each group)")
     args = ap.parse_args()
 
     os.makedirs(LOGDIR, exist_ok=True)
@@ -114,6 +119,16 @@ def main():
         lst = [r for r in lst if r not in dead]
         log(f"Unimplemented registers skipped (--exclude-dead, never a value, "
             f"{config.DEAD_N}x 0100): {n_dead} | remaining: {len(lst)}")
+
+    # ---- 2c. Least-read first (--least-first) ----
+    if args.least_first:
+        att = {row[0]: row[1] for row in con.execute(
+            "SELECT register, COUNT(*) FROM mesures GROUP BY register")}
+        lst.sort(key=lambda r: (att.get(r, 0), r))
+        dist = Counter(att.get(r, 0) for r in lst)
+        tops = ", ".join(f"{t} attempt(s): {dist[t]}" for t in sorted(dist)[:8])
+        log(f"Least-read first (--least-first): {tops}"
+            + (f" | ... | max: {max(dist)} attempts" if len(dist) > 8 else ""))
 
     # ---- 3. Output files (created before connecting) ----
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -195,7 +210,20 @@ def main():
         while datetime.now() < end:
             cycle += 1
             cycle_start = datetime.now()
+            att = {}
+            if args.least_first:
+                # re-order from the current attempt counts (updated in the
+                # database after each cycle): never-read registers come first
+                att = {row[0]: row[1] for row in con.execute(
+                    "SELECT register, COUNT(*) FROM mesures GROUP BY register")}
+                lst.sort(key=lambda r: (att.get(r, 0), r))
             todo = [r for r in lst if r not in skip]
+            if args.least_first and todo:
+                # one attempt level per cycle: only the registers whose attempt
+                # count is the smallest of the list (whole group: all the 0s,
+                # then all the 1s, ...)
+                m = att.get(todo[0], 0)
+                todo = [r for r in todo if att.get(r, 0) == m]
             est = len(todo) / est_speed(cycle_start)
             log(f"=== Cycle {cycle} - start {cycle_start:%Y-%m-%d %H:%M:%S} - "
                 f"{len(todo)} registers to dump ({fmt_dur(est)}) ===")
@@ -204,13 +232,13 @@ def main():
             # per-range count: the "Range XXnn" trace only appears if the
             # range actually contains registers to dump (conf/list mode)
             cnt = Counter(r[:2] for r in todo)
-            for r in lst:
+            for r in todo:
                 if r in skip:
                     continue
                 pref = r[:2]
                 if pref != cur_range:
                     cur_range = pref
-                    if cnt.get(pref, 0) > 1:
+                    if cnt.get(pref, 0) > 0:
                         est = cnt[pref] / est_speed(cycle_start)
                         log(f"-- Range {pref}nn: {cnt[pref]} registers, "
                             f"start {datetime.now():%H:%M:%S} ({fmt_dur(est)})")

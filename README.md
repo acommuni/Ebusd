@@ -74,7 +74,7 @@ viewer.bat                                    # open http://localhost:8787
 | File | Purpose |
 |---|---|
 | `ebusd.conf.yaml` | **Central configuration**: ebusd IP/port, viewer port, audit ranges, CSV paths, dump options (ignored by git: contains the local IP) |
-| `ebusd.conf.example.yaml` | Configuration template to copy as `ebusd.conf.yaml` (masked IP, safe to commit) |
+| `ebusd.conf.example.yaml` | Configuration template to copy as `ebusd.conf.yaml` (masked IP, safe to commit). If no `ebusd.conf.yaml` exists, the dump and the viewer offer at startup to create it interactively from this template: the ebusd IP must be entered (mandatory), the port defaults to 8888 |
 | `mira_master_20260307/` | ebusd CSV definitions: `mira_c_green_custom.csv` (registers) + `_templates.csv` (onoff, boiler_status... templates) |
 | `data/` | SQLite database (`dump_registres.sqlite`), live-register lists (`sweep*.csv`), CSV dumps |
 | `logs/` | Timestamped dumps (`dump_registres_*.csv`, `dump_erreurs_*.csv`) and viewer log (`viewer.log`) |
@@ -99,6 +99,8 @@ arguments). The `.sh` files need `chmod +x *.sh` once (or run them with
 | `dump_hunt` | Only the **hunt list** stored in the database (`hunt` table, `--hunt`): the registers tracked in the viewer's Hunt view |
 | `dump_errors` | Only the registers that went in error (`dump_erreurs_*.csv`, `--errors-only`) |
 | `dump_live` | Intersection of the audit ranges with registers that already answered in the database (`--live-only`, no dead address) |
+| `dump_least` | Full dump, **least-read first** (`--least-first`): each cycle dumps only the registers whose attempt count is the smallest in the database (all the never-read ones first, then all the 1-attempt ones, ...; register order kept within each group). The level is recomputed at each cycle, so never/rarely tried registers are covered first |
+| `make_package` | Builds a **self-contained zip** (`dist/ebusd-audit_vX.Y_YYYYMMDD.zip`): code, wrappers, viewer + assets, the ebusd CSV definitions, README + CHANGELOG and the example config. Personal data (`ebusd.conf.yaml`, `data/`, `logs/`, archives, temp files, caches) is never included. The version comes from `ebusd_lib/version.py` (single source of truth: `APP_NAME`, `VERSION`, `RELEASE_DATE`); update it when releasing, then add the entry to `CHANGELOG.md` |
 
 Common usage pattern (all dump scripts):
 
@@ -137,6 +139,7 @@ duration). Full list:
 | `--errors-only` | Read only the registers that went in error in `dump_erreurs_*.csv` |
 | `--errors-window H` | Window in hours of `dump_erreurs` files considered by `--errors-only` (default 24) |
 | `--live-only` | Intersection of the audit ranges with registers that already answered (DISTINCT register in the database: no dead address) |
+| `--least-first` | One attempt level per cycle: dump only the registers whose attempt count is the smallest of the list (all the 0s, then all the 1s, ...; register order kept within each group). Recomputed at each cycle from the database counts. Combines with the other list modes (`--csv-only --least-first`, `--exclude-dead --least-first`, ...) |
 
 Examples:
 
@@ -145,6 +148,7 @@ python dump_registres.py --minutes 240 --exclude-errors
 python dump_registres.py --csv-only --minutes 30
 python dump_registres.py --errors-only --errors-window 48
 python dump_registres.py --exclude-dead --exclude-errors
+python dump_registres.py --least-first --minutes 180
 ```
 
 ## Configuration (`ebusd.conf.yaml`)
@@ -230,6 +234,8 @@ setback...).
   register becomes a chip. The list is stored in the `hunt` table of the SQLite
   database (source of truth, merged with the browser cache at startup), so it
   survives a browser/port change and is included in project backups.
+  The **🎯→ Hunt** toolbar button adds the whole list shown in the active
+  view (Measurements page or filtered Registers view), no typing needed.
 - **▶ Poll hunt**: reads every hunted register on the bus at the chosen interval
   (1 to 30 s) and records each answer in the history (same insertion as the
   dump). A status badge shows `● hunting every N s` (green) or `○ stopped`.
@@ -270,6 +276,21 @@ cards:
   for a new dump session.
 - Hunt list size.
 
+The bottom-left area (shared with the Hunt view) shows four **distribution
+charts**:
+
+1. **Registers per dump attempt count**: how many registers were read 1, 2, 3
+   ... times (bucket 0 = the registers defined in the CSV but never read;
+   grouped ranges 10-19, 20-49... when the counts get high). The companion of
+   `--least-first`.
+2. **Cumulative by distinct values ("varies")**: horizontal bars, one per
+   distinct-value count (most varies at the bottom, one color per count):
+   how many registers show at least N distinct values.
+3. **Same cumulative distribution, stacked by csv_id** (green = documented in
+   the CSV, gray = discovered by the audit, not documented yet).
+4. **Varies only**: the exact (non-cumulative) histogram of registers per
+   distinct-value count.
+
 Auto-refresh every 30 s while the dump is running.
 
 ### The top filter bar
@@ -295,6 +316,8 @@ Every element of the blue bar at the top applies to the active view
 | **Measurements / Registers / 🎯 Hunt / 📊 Stats** | View switch (Hunt adds its own green bar, Stats replaces the table with summary cards, see above). |
 | **◀ ▶** + **Load** | Pagination of the Measurements table (1000 rows/page) and manual reload. |
 | **📈 Plot selection** | Plots the registers selected by double-click in the main chart. |
+| **🎯→ Hunt** | Adds every register currently shown in the active view to the hunt list in one click. Measurements view: the registers of the displayed page (column filter row applied). Registers/Hunt views: all filters (server filters, "moving values only", column filter row). E.g. set "Moving since" to now-15 min, check "moving values only", click: everything that just moved goes to the hunt list. |
+| **📋 Copy** | Copies the same register list, comma-separated, to the clipboard (ready to paste in the Registers filter box or `dump_list`). |
 | **🔴 Live** + interval + ▶/⏹ | Polls a single register on the bus, from 0.5 s to 60 s, and draws it live in the main chart. |
 
 ### Interrogating ebusd directly

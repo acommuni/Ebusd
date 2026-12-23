@@ -64,10 +64,11 @@
     <option value="">— any —</option>
     <option value="csv_id">csv_id</option><option value="enum">enum</option>
     <option value="reply">reply</option><option value="erreur">erreur</option>
-    <option value="uch">uch</option><option value="bcd">bcd</option>
+    <option value="uch">uch</option><option value="uch_signed">uch (signed)</option><option value="bcd">bcd</option>
     <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
-    <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
-    <option value="uin3_le_div10">uin3_le /10</option>
+    <option value="sin_le">sin_le</option><option value="sin_le_div10">sin_le /10</option>
+    <option value="uin_be">uin_be</option><option value="uin_be_div10">uin_be /10</option>
+    <option value="uin3_le">uin3_le</option><option value="uin3_le_div10">uin3_le /10</option>
   </select></label>
   <select id="fColFil">
     <option value="">any</option>
@@ -92,10 +93,11 @@
       <option value="register">register</option><option value="timestamp">timestamp</option>
       <option value="csv_id">csv_id</option><option value="enum">enum</option>
       <option value="reply">reply</option><option value="erreur">erreur</option>
-      <option value="uch">uch</option><option value="bcd">bcd</option>
+      <option value="uch">uch</option><option value="uch_signed">uch (signed)</option><option value="bcd">bcd</option>
       <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
-      <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
-      <option value="uin3_le_div10">uin3_le /10</option>
+      <option value="sin_le">sin_le</option><option value="sin_le_div10">sin_le /10</option>
+      <option value="uin_be">uin_be</option><option value="uin_be_div10">uin_be /10</option>
+      <option value="uin3_le">uin3_le</option><option value="uin3_le_div10">uin3_le /10</option>
     </select>
     <select id="nfOp">
       <option value="eq">=</option><option value="ne">≠</option>
@@ -109,10 +111,11 @@
   <span id="chips"></span>
   <label>Format <select id="fFmt">
     <option value="auto">auto</option>
-    <option value="uch">uch</option><option value="bcd">bcd</option>
+    <option value="uch">uch</option><option value="uch_signed">uch (signed)</option><option value="bcd">bcd</option>
     <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
-    <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
-    <option value="uin3_le_div10">uin3_le /10</option><option value="reply">raw reply</option>
+    <option value="sin_le">sin_le</option><option value="sin_le_div10">sin_le /10</option>
+    <option value="uin_be">uin_be</option><option value="uin_be_div10">uin_be /10</option>
+    <option value="uin3_le">uin3_le</option><option value="uin3_le_div10">uin3_le /10</option><option value="reply">raw reply</option>
   </select></label>
   <button id="vMesures" class="vbtn" onclick="setView('mesures')">Measurements</button>
   <button id="vRegistres" class="vbtn" onclick="setView('registres')">Registers</button>
@@ -121,6 +124,8 @@
   <button onclick="page(-1)">◀</button><span id="pageInfo">1</span><button onclick="page(1)">▶</button>
   <button onclick="loadData()">Load</button>
   <button onclick="plotSel()">📈 Plot selection</button>
+  <button onclick="regsToHunt()" title="add every register currently shown in the active view (Measurements: registers of the displayed page; Registers/Hunt: all filters applied) to the hunt list">🎯→ Hunt</button>
+  <button onclick="regsCopy()" title="copy the registers currently shown in the active view, comma-separated, to the clipboard">📋 Copy</button>
   <label>🔴 Live <input id="pReg" placeholder="6847" size="6"></label>
   <select id="pInt"><option value="500">0.5 s</option><option value="1000" selected>1 s</option><option value="5000">5 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select>
   <button onclick="startPoll()">▶</button>
@@ -487,7 +492,7 @@ function setView(v) {
   for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres'], ['vHunt','hunt'], ['vStats','stats']])
     document.getElementById(id).classList.toggle('active', view === name);
   document.getElementById('huntBox').style.display = (view === 'hunt') ? 'block' : 'none';
-  document.getElementById('huntCharts').style.display = (view === 'hunt') ? 'block' : 'none';
+  document.getElementById('huntCharts').style.display = (view === 'hunt' || view === 'stats') ? 'block' : 'none';
   if (view === 'hunt') { huntChartSync(); huntChartReload(); }   // keep groups current + load the history into the charts
   loadData();
 }
@@ -546,10 +551,102 @@ async function loadStats() {
       row('Hunt list', s.hunt || 0);
     if ((s.csv_never_read || []).length)
       tb.innerHTML += `<tr><td colspan="2" style="color:#8a94a0; font-style:italic">never read: ${s.csv_never_read.join(', ')}</td></tr>`;
+    // 3. distribution charts in the bottom-left area (shared with Hunt)
+    statsChartBuild(s);
   } catch (e) {
     document.getElementById('status').textContent = 'ERROR: ' + e.message;
     tb.innerHTML = '<tr><td>ERROR: ' + e.message + '</td></tr>';
   }
+}
+
+// ---- STATS charts (bottom-left, same area as the Hunt charts) ----
+let statsCharts = [];
+function statsChartDestroy() {
+  for (const c of statsCharts) c.destroy();
+  statsCharts = [];
+}
+// palette: one color per varies count (charts 2-4)
+const VARIES_COLORS = ['#1b6ca8', '#2a9d3f', '#e76f51', '#8e44ad', '#f4a261',
+                       '#17a2b8', '#d6336c', '#6c757d', '#b5651d', '#45b39d'];
+function statsChartBuild(s) {
+  huntChartDestroy();
+  statsChartDestroy();
+  const box = document.getElementById('huntCharts');
+  box.innerHTML = '';
+  const addChart = (title, cfg) => {
+    const div = document.createElement('div');
+    div.className = 'huntGrp';
+    div.innerHTML = '<div class="gtitle">' + title + '</div><div class="cwrap"><canvas></canvas></div>';
+    box.appendChild(div);
+    const ch = new Chart(div.querySelector('canvas'), Object.assign({
+      options: { animation: false, maintainAspectRatio: false,
+        plugins: { legend: { display: false } } } }, cfg));
+    statsCharts.push(ch);
+  };
+  // 1. registers per dump attempt count (0 = defined in CSV, never read)
+  // exact buckets up to 9 attempts, then grouped ranges
+  const att = (s.att_hist || []).slice();
+  const maxT = att.length ? att[att.length - 1].t : 0;
+  let labels, data;
+  if (maxT <= 9) {
+    labels = att.map(a => a.t + (a.t === 1 ? ' attempt' : ' attempts'));
+    data = att.map(a => a.n);
+  } else {
+    const bounds = [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9],
+                    [10, 19], [20, 49], [50, 99], [100, 499], [500, Infinity]];
+    labels = []; data = [];
+    for (const [lo, hi] of bounds) {
+      const n = att.filter(a => a.t >= lo && a.t <= hi).reduce((u, a) => u + a.n, 0);
+      if (!n) continue;
+      labels.push(lo === hi ? lo + '' : (hi === Infinity ? lo + '+' : lo + '-' + hi));
+      data.push(n);
+    }
+  }
+  addChart('Registers per dump attempt count',
+    { type: 'bar',
+      data: { labels, datasets: [{ data, backgroundColor: '#1b6ca8' }] },
+      options: { plugins: { legend: { display: false } },
+                 scales: { x: { title: { display: true, text: 'attempts' } },
+                           y: { beginAtZero: true } } } });
+  // varies histogram source: distinct values per register, split by csv_id
+  const vh = s.varies_hist || [];
+  if (!vh.length) return;
+  const tot = v => (v.csv || 0) + (v.nocsv || 0);
+  // 2. cumulative horizontal bar: registers with >= N distinct values,
+  //    most varies at the bottom, one color per varies count
+  const vs = vh.map(x => x.v).sort((a, b) => a - b);   // ascending: with indexAxis 'y' the last label is drawn at the bottom -> most varies at the bottom
+  const cum = vs.map(v => vh.filter(x => x.v >= v).reduce((u, x) => u + tot(x), 0));
+  addChart('Cumulative: registers with ≥ N distinct values',
+    { type: 'bar',
+      data: { labels: vs.map(v => v + (v === 1 ? ' value' : ' values')),
+              datasets: [{ data: cum,
+                           backgroundColor: vs.map((v, i) => VARIES_COLORS[i % VARIES_COLORS.length]) }] },
+      options: { indexAxis: 'y',
+                 plugins: { legend: { display: false } },
+                 scales: { x: { beginAtZero: true } } } });
+  // 3. same cumulative distribution, stacked by csv_id presence
+  addChart('Cumulative by csv_id (with / without CSV definition)',
+    { type: 'bar',
+      data: { labels: vs.map(v => v + (v === 1 ? ' value' : ' values')),
+              datasets: [
+                { label: 'with csv_id', data: vs.map(v => vh.filter(x => x.v >= v).reduce((u, x) => u + (x.csv || 0), 0)),
+                  backgroundColor: '#2a9d3f' },
+                { label: 'no csv_id', data: vs.map(v => vh.filter(x => x.v >= v).reduce((u, x) => u + (x.nocsv || 0), 0)),
+                  backgroundColor: '#adb5bd' }] },
+      options: { indexAxis: 'y',
+                 plugins: { legend: { display: true, labels: { boxWidth: 10 } } },
+                 scales: { x: { beginAtZero: true, stacked: true },
+                           y: { stacked: true } } } });
+  // 4. exact (non-cumulative) distribution by distinct-value count
+  const ve = vh.slice().sort((a, b) => a.v - b.v);
+  addChart('Registers per distinct-value count (varies only)',
+    { type: 'bar',
+      data: { labels: ve.map(x => x.v + ''),
+              datasets: [{ data: ve.map(tot),
+                           backgroundColor: ve.map((x, i) => VARIES_COLORS[i % VARIES_COLORS.length]) }] },
+      options: { plugins: { legend: { display: false } },
+                 scales: { x: { title: { display: true, text: 'distinct values' } },
+                           y: { beginAtZero: true } } } });
 }
 
 // ---- MEASUREMENTS view ----
@@ -715,6 +812,57 @@ function stTxt(r) {
 }
 
 const sel = new Map();  // register -> {csv_id, fmt}
+
+// ---- Export of the registers shown in the active view ----
+// Registers currently displayed, all filters applied, sub-part rows excluded:
+// - Measurements: registers of the displayed measurements (current page,
+//   column filter row applied)
+// - Registers / Hunt: register rows after the server filters +
+//   "moving values only" + the column filter row
+// Base of 🎯→ Hunt and 📋 Copy.
+function regsShown() {
+  if (!Array.isArray(rows)) return [];
+  if (view === 'mesures') {
+    return rows.filter(r => !r.sub && fltPass(mFlt, mesViewOf(r)));
+  }
+  if (view === 'registres' || view === 'hunt') {
+    let rs = rows.filter(r => !r.sub);
+    if (document.getElementById('fMoving').checked) rs = rs.filter(r => r.dmax > 1);
+    return rs.filter(r => fltPass(rFlt, regViewOf(r)));
+  }
+  return [];   // Stats: no table to export
+}
+function regsStatus(msg) { document.getElementById('status').textContent = msg; }
+// Add every shown register to the hunt list (sqlite + local, like + Add)
+async function regsToHunt() {
+  if (!['mesures', 'registres', 'hunt'].includes(view)) { regsStatus('no table to export in the Stats view'); return; }
+  const regs = [...new Set(regsShown().map(r => r.register))];
+  if (!regs.length) { regsStatus('no register shown to add (filters?)'); return; }
+  const added = regs.filter(r => !huntList.includes(r));
+  if (!added.length) { regsStatus(`all ${regs.length} shown registers are already in the hunt list`); return; }
+  huntList = [...new Set([...huntList, ...added])].sort();
+  huntSave(); huntRenderChips();
+  for (const r of added) api({ view: 'hunt_add', reg: r }).catch(() => {});
+  huntChartReload();
+  regsStatus(`🎯 ${added.length} register(s) added to the hunt list (total ${huntList.length})`);
+}
+// Copy the shown registers, comma-separated, to the clipboard
+function regsCopy() {
+  if (!['mesures', 'registres', 'hunt'].includes(view)) { regsStatus('no table to export in the Stats view'); return; }
+  const regs = [...new Set(regsShown().map(r => r.register))];
+  if (!regs.length) { regsStatus('no register shown to copy (filters?)'); return; }
+  const s = regs.join(',');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(s).catch(() => {});
+  } else {   // fallback: http:// viewer, no clipboard API
+    const ta = document.createElement('textarea');
+    ta.value = s; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+  // also echoed in the Registers filter box: the list is a ready-to-use fReg value
+  regsStatus(`📋 ${regs.length} register(s) copied${s.length <= 90 ? ': ' + s : ' (clipboard)'}`);
+}
 
 // ---- Live polling of a register via /poll (direct ebusd) ----
 let pollTimer = null, liveChart = null, liveData = null, pollReg = '';
@@ -926,6 +1074,7 @@ function huntGroups() {
 function huntChartDestroy() {
   for (const c of huntCharts) c.destroy();
   huntCharts = [];
+  if (typeof statsCharts !== 'undefined') statsChartDestroy();
 }
 function huntChartBuild() {
   huntChartDestroy();
@@ -1301,10 +1450,11 @@ function renderDetail() {
       <select id="dNfCol">
         <option value="timestamp">timestamp</option><option value="val_dec">decoded value</option>
         <option value="unit">unit</option><option value="reply">reply</option>
-        <option value="uch">uch</option><option value="bcd">bcd</option>
+        <option value="uch">uch</option><option value="uch_signed">uch (signed)</option><option value="bcd">bcd</option>
         <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
-        <option value="sin_le_div10">sin_le /10</option><option value="uin_be_div10">uin_be /10</option>
-        <option value="uin3_le_div10">uin3_le /10</option>
+        <option value="sin_le">sin_le</option><option value="sin_le_div10">sin_le /10</option>
+        <option value="uin_be">uin_be</option><option value="uin_be_div10">uin_be /10</option>
+        <option value="uin3_le">uin3_le</option><option value="uin3_le_div10">uin3_le /10</option>
       </select>
       <select id="dNfOp">
         <option value="eq">=</option><option value="ne">≠</option>
@@ -1333,19 +1483,20 @@ function renderDetail() {
     // history table: clickable headers sort the current page
     const th = k => `<th onclick="dSort('${k}')" title="click to sort">${k === dSortKey ? (dSortDir > 0 ? '▲ ' : '▼ ') : ''}`;
     html += '<table><tr>' + th('timestamp') + 'timestamp</th>' + th('val_dec') + 'decoded value</th><th>unit</th>'
-      + th('reply') + 'reply</th>' + th('uch') + 'uch</th>' + th('bcd') + 'bcd</th>'
+      + th('reply') + 'reply</th>' + th('uch') + 'uch</th>' + th('uch_signed') + 'uch±</th>' + th('bcd') + 'bcd</th>'
       + th('uin_le') + 'uin_le</th>' + th('uin_le_div10') + '/10</th>'
-      + th('sin_le_div10') + 'sin/10</th>' + th('uin_be_div10') + 'be/10</th>'
-      + th('uin3_le_div10') + 'uin3/10</th></tr>';
+      + th('sin_le') + 'sin_le</th>' + th('sin_le_div10') + 'sin/10</th>'
+      + th('uin_be') + 'be</th>' + th('uin_be_div10') + 'be/10</th>'
+      + th('uin3_le') + 'uin3</th>' + th('uin3_le_div10') + 'uin3/10</th></tr>';
     for (const m of ms) {
-      html += `<tr><td>${m.timestamp}</td><td${durTitle(m.val_dec, m.unit)}><b>${m.val_dec ?? ''}</b></td><td>${m.unit ?? ''}</td><td>${m.reply ?? ''}</td><td>${m.uch ?? ''}</td><td>${m.bcd ?? ''}</td>
-      <td>${m.uin_le ?? ''}</td><td>${m.uin_le_div10 ?? ''}</td><td>${m.sin_le_div10 ?? ''}</td><td>${m.uin_be_div10 ?? ''}</td><td>${m.uin3_le_div10 ?? ''}</td></tr>`;
+      html += `<tr><td>${m.timestamp}</td><td${durTitle(m.val_dec, m.unit)}><b>${m.val_dec ?? ''}</b></td><td>${m.unit ?? ''}</td><td>${m.reply ?? ''}</td><td>${m.uch ?? ''}</td><td>${m.uch_signed ?? ''}</td><td>${m.bcd ?? ''}</td>
+      <td>${m.uin_le ?? ''}</td><td>${m.uin_le_div10 ?? ''}</td><td>${m.sin_le ?? ''}</td><td>${m.sin_le_div10 ?? ''}</td><td>${m.uin_be ?? ''}</td><td>${m.uin_be_div10 ?? ''}</td><td>${m.uin3_le ?? ''}</td><td>${m.uin3_le_div10 ?? ''}</td></tr>`;
       // one row per sub-element, attached to the same measurement
       for (const s of (m._subs || [])) {
         const sv = (s.value === null || s.value === undefined) ? '' :
           (typeof s.value === 'number' ? (s.value % 1 ? s.value.toFixed(2).replace(/0+$/,'').replace(/\.$/,'') : s.value) : s.value);
         const svu = sv !== '' && s.unit ? `${sv} ${s.unit}` : sv;
-        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="7" style="color:#999">sub-value of the ${m.timestamp} measurement</td></tr>`;
+        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="12" style="color:#999">sub-value of the ${m.timestamp} measurement</td></tr>`;
       }
     }
     html += '</table>';

@@ -48,7 +48,8 @@ def dispatch(q):
                 " sin_le_div10, uin_be_div10, uin3_le_div10, reply, erreur"
                 " FROM mesures"):
             r = regs.setdefault(row["register"], {"csv": 0, "cols": {},
-                                                  "val": 0, "e0100": 0})
+                                                  "val": 0, "e0100": 0, "n": 0})
+            r["n"] += 1
             if row["csv_id"]:
                 r["csv"] += 1
             for c in ("uch", "bcd", "uin_le", "uin_le_div10", "sin_le_div10",
@@ -76,6 +77,21 @@ def dispatch(q):
         csv_all = set(csvconfig.CFG_FMT.keys()) | set(csvconfig.CFG_FIELDS.keys())
         csv_never_read = sorted(csv_all - set(regs.keys()))
         hunt = dbstore.hunt_list()
+        # attempts histogram: number of registers per dump attempt count
+        # (0 = registers defined in the CSV but never read on this boiler),
+        # and distinct-value ("varies") histogram per register, split by csv_id
+        att = {}
+        varies = {}
+        for r in regs.values():
+            att[r["n"]] = att.get(r["n"], 0) + 1
+            v = max((len(s) for s in r["cols"].values()), default=0)
+            e = varies.setdefault(v, {"csv": 0, "nocsv": 0})
+            e["csv" if r["csv"] else "nocsv"] += 1
+        att_hist = [{"t": t, "n": att[t]} for t in sorted(att)]
+        if csv_never_read:
+            att_hist.insert(0, {"t": 0, "n": len(csv_never_read)})
+        varies_hist = [{"v": v, "csv": varies[v]["csv"],
+                        "nocsv": varies[v]["nocsv"]} for v in sorted(varies)]
         # measurements histogram over time: hourly if the span is < 3 days,
         # daily otherwise (whole history, filters ignored)
         bucket = "day"
@@ -106,7 +122,9 @@ def dispatch(q):
                           "no_value": n_novalue,
                           "csv_defined": len(csv_all),
                           "csv_never_read": csv_never_read,
-                          "hunt": len(hunt), "hist": hist}, ensure_ascii=False)
+                          "hunt": len(hunt), "hist": hist,
+                          "att_hist": att_hist, "varies_hist": varies_hist},
+             ensure_ascii=False)
     elif view == "mesures":
         try:
             limit = min(int(q.get("limit", 1000)), 5000)
@@ -186,36 +204,37 @@ def dispatch(q):
         rows = json.dumps(final, ensure_ascii=False)
         out = '{"tot":' + str(json.loads(tot)[0]["n"]) + ',"rows":' + rows + "}"
     elif view == "registres":
-        # Moving reference date (blue banner "Moving since"): restricts the
-        # registers window (n, distinct values, gaps, dead classification)
-        # to the measurements taken AFTER this date, so "moving" means
-        # "changed within the lapse". Default 2020 -> whole history,
-        # identical to the previous behaviour.
+        # Moving reference date (blue banner "Moving since"): the register
+        # LIST (n, last value, dead classification) always covers the whole
+        # history; only the "moving" indicators (distinct values, gaps) are
+        # restricted to the measurements taken AFTER this date, so "moving"
+        # means "changed within the lapse" and the number of registers
+        # never changes. Default 2020 -> whole history.
         mv = q.get("mvsince", "")
         if not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$", mv or ""):
             mv = ""
-        wreg, preg = w, params
-        if mv:
-            wreg = w + " AND timestamp >= ?"
-            preg = list(params) + [mv.replace("T", " ")]
+        tcond = " AND timestamp >= ?" if mv else ""
+        ts = [mv.replace("T", " ")] if mv else []
+        regcols = ["uch", "bcd", "uin_le", "uin_le_div10", "sin_le_div10",
+                   "uin_be_div10", "uin3_le_div10"]
+        # distinct values: empty strings excluded (empty -> value is a
+        # retrieval gap, not a real value change)
+        dsql = ",".join(
+            f" COUNT(DISTINCT {c}) FILTER (WHERE {c} IS NOT NULL AND {c} <> ''{tcond}) d_{c}"
+            for c in regcols)
+        # measurements without any value (no reply): empty -> value transition
+        gapsql = (" COALESCE(SUM(CASE WHEN coalesce(uch,'') = '' AND coalesce(bcd,'') = ''"
+                  " AND coalesce(uin_le,'') = '' AND coalesce(uin_le_div10,'') = ''"
+                  " AND coalesce(sin_le_div10,'') = '' AND coalesce(uin_be_div10,'') = ''"
+                  f" AND coalesce(uin3_le_div10,'') = '' THEN 1 ELSE 0 END) FILTER (WHERE 1=1{tcond}), 0) n_gap")
         regrows = json.loads(dbstore.db_json(
             "SELECT register, csv_id, COUNT(*) n, MAX(timestamp) last,"
-            # distinct values: empty strings excluded (empty -> value is a
-            # retrieval gap, not a real value change)
-            " COUNT(DISTINCT uch) FILTER (WHERE uch IS NOT NULL AND uch <> '') d_uch,"
-            " COUNT(DISTINCT bcd) FILTER (WHERE bcd IS NOT NULL AND bcd <> '') d_bcd,"
-            " COUNT(DISTINCT uin_le) FILTER (WHERE uin_le IS NOT NULL AND uin_le <> '') d_uin_le,"
-            " COUNT(DISTINCT uin_le_div10) FILTER (WHERE uin_le_div10 IS NOT NULL AND uin_le_div10 <> '') d_uin_le_div10,"
-            " COUNT(DISTINCT sin_le_div10) FILTER (WHERE sin_le_div10 IS NOT NULL AND sin_le_div10 <> '') d_sin_le_div10,"
-            " COUNT(DISTINCT uin_be_div10) FILTER (WHERE uin_be_div10 IS NOT NULL AND uin_be_div10 <> '') d_uin_be_div10,"
-            " COUNT(DISTINCT uin3_le_div10) FILTER (WHERE uin3_le_div10 IS NOT NULL AND uin3_le_div10 <> '') d_uin3_le_div10,"
-            # measurements without any value (no reply): empty -> value transition
-            " SUM(CASE WHEN coalesce(uch,'') = '' AND coalesce(bcd,'') = ''"
-            " AND coalesce(uin_le,'') = '' AND coalesce(uin_le_div10,'') = ''"
-            " AND coalesce(sin_le_div10,'') = '' AND coalesce(uin_be_div10,'') = ''"
-            " AND coalesce(uin3_le_div10,'') = '' THEN 1 ELSE 0 END) n_gap"
-            " FROM mesures WHERE " + wreg +
-            " AND (erreur IS NULL OR erreur = '') GROUP BY register, csv_id", preg))
+            + dsql + "," + gapsql +
+            " FROM mesures WHERE " + w +
+            " AND (erreur IS NULL OR erreur = '') GROUP BY register, csv_id",
+            # placeholder order = text order: the FILTER (>= mv) placeholders
+            # come first (inside the SELECT), the WHERE w params after
+            ts * (len(regcols) + 1) + list(params)))
         # Last value per register: config CSV format if defined, else auto
         con = sqlite3.connect(DB, timeout=10)
         con.row_factory = sqlite3.Row
@@ -227,10 +246,11 @@ def dispatch(q):
         # answers (dead: n_0100 >= dead_count, possibly_dead otherwise).
         # Classified from the raw telegram (reply_kind): the decoded
         # columns may be empty in rows written by the old PowerShell dump.
+        # Whole history: the moving-since date must not turn registers dead.
         kinds = {}
         try:
             for reg, reply in con.execute(
-                    "SELECT register, reply FROM mesures WHERE " + wreg, preg):
+                    "SELECT register, reply FROM mesures WHERE " + w, params):
                 k = reply_kind(reply)
                 c = kinds.setdefault(reg, [0, 0])
                 if k == "val":
