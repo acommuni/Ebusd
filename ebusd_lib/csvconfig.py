@@ -5,7 +5,7 @@
 - CFG_FIELDS[register]: ALL CSV fields [{name, part, typ, div, unit, col, enum}...]
 - CFG_NAME[register]:   circuit.name (csv_id, like the dump)
 - CFG_TPL[template]:    (base column, {value: label}, base type)
-- CFG_LINES[register]:  first active source CSV row, kept for exact restitution
+- CFG_LINES[register]:  selected active source CSV row (exact r priority), kept for exact restitution
 - CFG_KINDS[register]:  all active definition kinds (r, r1...r9, b, w...)
 Loaded by load_all() at viewer/dump startup (nothing is read at import).
 """
@@ -40,7 +40,7 @@ def _is_read_kind(kind):
 
 
 def right_aligned_fallback_allowed(reg):
-    """Whether reg has a broadcast-first format and no explicit read definition.
+    """Whether reg has a selected broadcast format and no explicit read definition.
 
     The metadata is intentionally required: manually assembled test formats do
     not opt in unless their source rows and definition kinds are also supplied.
@@ -93,6 +93,10 @@ def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, l
     names = CFG_NAME if names is None else names
     lines = CFG_LINES if lines is None else lines
     kinds = CFG_KINDS if kinds is None else kinds
+    # The exact r definition wins over earlier b/w/other rows. Numbered read
+    # variants (r1...r9) and all other kinds keep the historical file order.
+    selected_kinds = {reg: line.split(",", 1)[0].strip().lower()
+                      for reg, line in lines.items()}
     rx_id = config.RX_ID
     rx_typ = re.compile(r"^([A-Z][A-Z0-9]*)(:\d+)?$")
     rx_inline_enum = re.compile(r"^(\d+=[^;=]+)(;\d+=[^;=]+)*;?$")   # 0=off;1=on (inline values)
@@ -110,9 +114,18 @@ def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, l
                 kinds.setdefault(reg, set()).add(kind)
                 if reg not in names and len(c) > 2 and (c[1] or c[2]):
                     names[reg] = (c[1] or "") + "." + (c[2] or "")
-                if reg in fields_by_reg:
+                already_defined = reg in fields_by_reg
+                replace_with_r = (already_defined and kind == "r"
+                                  and selected_kinds.get(reg) != "r")
+                if already_defined and not replace_with_r:
                     continue
-                lines[reg] = line.rstrip("\r\n")  # first active definition wins
+                if replace_with_r:
+                    # Replace all display metadata from the former definition.
+                    formats.pop(reg, None)
+                    if len(c) > 2 and (c[1] or c[2]):
+                        names[reg] = (c[1] or "") + "." + (c[2] or "")
+                selected_kinds[reg] = kind
+                lines[reg] = line.rstrip("\r\n")  # first row wins, except exact r
                 # fields: blocks of 6 columns (name, part, type, divider, unit, comment) starting at column 8
                 fields, fallback = [], None
                 for k in range(8, len(c) - 4, 6):

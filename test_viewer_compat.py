@@ -154,6 +154,46 @@ class ViewerCompatibilityTests(unittest.TestCase):
         self.assertEqual(csvconfig.CFG_FIELDS["00"][1]["col"], "dec")
         self.assertEqual(csvconfig.CFG_FIELDS["0400"][-1]["col"], "dec")
 
+    def test_exact_r_definition_overrides_earlier_definitions(self):
+        self.load_config_rows(
+            csv_row("1b19", "write_version", [("value", "UCH", "", "")], kind="w"),
+            csv_row("1b19", "broadcast_version", [("value", "UIN", "10", "°C")], kind="b"),
+            csv_row("1b19", "read_version", [
+                ("_ignored", "IGN:1", "", ""),
+                ("value", "BCD", "0=off;1=on", ""),
+            ], kind="r"),
+            csv_row("1b19", "later_write", [("value", "UIN", "", "")], kind="w"),
+        )
+        cfg = csvconfig.CFG_FMT["1b19"]
+        self.assertEqual((cfg["name"], cfg["typ"], cfg["idx"]), ("value", "BCD", 1))
+        self.assertEqual(cfg["enum"], {0: "off", 1: "on"})
+        self.assertEqual([f["name"] for f in csvconfig.CFG_FIELDS["1b19"]],
+                         ["_ignored", "value"])
+        self.assertEqual(csvconfig.CFG_NAME["1b19"], "boiler.read_version")
+        self.assertTrue(csvconfig.CFG_LINES["1b19"].startswith("r,boiler,read_version,"))
+        self.assertEqual(csvconfig.CFG_KINDS["1b19"], {"w", "b", "r"})
+        self.assertEqual(val_from_reply("1b19", "020100"), "off")
+        detail = json.loads(views.dispatch({"view": "detail", "reg": "1b19"}))
+        self.assertEqual(detail["csv_line"], csvconfig.CFG_LINES["1b19"])
+        self.assertTrue(detail["csv_line"].startswith("r,boiler,read_version,"))
+
+    def test_first_r_definition_wins_and_other_kinds_keep_file_order(self):
+        self.load_config_rows(
+            csv_row("1b19", "first_read", [("value", "UCH", "", "")], kind="r"),
+            csv_row("1b19", "second_read", [("value", "BCD", "", "")], kind="r"),
+            csv_row("1b19", "later_write", [("value", "UIN", "", "")], kind="w"),
+        )
+        self.assertEqual(csvconfig.CFG_FMT["1b19"]["typ"], "UCH")
+        self.assertTrue(csvconfig.CFG_LINES["1b19"].startswith("r,boiler,first_read,"))
+
+        self.load_config_rows(
+            csv_row("1b19", "first_write", [("value", "UCH", "", "")], kind="w"),
+            csv_row("1b19", "later_broadcast", [("value", "BCD", "", "")], kind="b"),
+            csv_row("1b19", "numbered_read", [("value", "UIN", "", "")], kind="r1"),
+        )
+        self.assertEqual(csvconfig.CFG_FMT["1b19"]["typ"], "UCH")
+        self.assertTrue(csvconfig.CFG_LINES["1b19"].startswith("w,boiler,first_write,"))
+
     def test_read_command_uses_the_id_length_byte(self):
         self.assertEqual(ebusd.read_command("00"), "3c20000100")
         self.assertEqual(ebusd.read_command("0007"), "3c2000020007")
@@ -240,6 +280,37 @@ class ViewerCompatibilityTests(unittest.TestCase):
         self.assertTrue(serie["text"])
         self.assertEqual(serie["pts"], [])
 
+    def test_detail_returns_the_exact_active_csv_source_line(self):
+        known = json.loads(views.dispatch({"view": "detail", "reg": "0007"}))
+        self.assertEqual(known["csv_line"], csvconfig.CFG_LINES["0007"])
+        self.assertIn("HEX:12", known["csv_line"])
+        unknown = json.loads(views.dispatch({"view": "detail", "reg": "abcd"}))
+        self.assertEqual(unknown["csv_line"], "")
+        self.assertEqual(unknown["rows"], [])
+
+    def test_detail_reload_refreshes_template_type(self):
+        with open(self.tpl_path, "a", encoding="utf-8") as f:
+            f.write("status,BCD:2,1=old;2=two\n")
+        with open(self.csv_path, "a", encoding="utf-8") as f:
+            f.write(csv_row("c04b", "boiler_status", [
+                ("_ignored", "IGN:1", "", ""),
+                ("Boiler status", "status", "", ""),
+            ]) + "\n")
+        self.assertTrue(csvconfig.load_all())
+        self.insert_search_measure(
+            "c04b", "2026-01-02 00:00:01", "03010102", "boiler.boiler_status")
+        first = json.loads(views.dispatch({"view": "detail", "reg": "c04b"}))
+        self.assertEqual(first["fields"][-1]["typ"], "BCD:2")
+
+        with open(self.tpl_path, "w", encoding="utf-8") as f:
+            f.write("timer_target,UCH,1=zone_1;7=dhw\n")
+            f.write("status,BCD:1,1=new;2=two\n")
+        second = json.loads(views.dispatch(
+            {"view": "detail", "reg": "c04b", "reload": "1"}))
+        self.assertTrue(second["reloaded"])
+        self.assertEqual(csvconfig.CFG_TPL["status"][2], "BCD:1")
+        self.assertEqual(second["fields"][-1]["typ"], "BCD:1")
+
     def test_registers_fall_back_to_config_csv_id(self):
         csvconfig.CFG_NAME["0011"] = "dhw.dhw_withdrawal"
         con = sqlite3.connect(self.db_path)
@@ -318,6 +389,151 @@ class ViewerCompatibilityTests(unittest.TestCase):
             con.close()
         self.assertIsNone(stored)
 
+    def test_temporary_test_divisor_updates_detail_and_series_only(self):
+        # Unknown register, like 6013: generic numeric columns must be testable
+        # without a CSV definition. NN=3, payload 00 58 02 -> UIN LE 600.
+        self.insert_search_measure("6013", "2026-01-01 00:00:00", "03005802")
+        plain = json.loads(views.dispatch({"view": "detail", "reg": "6013"}))
+        tested = json.loads(views.dispatch({
+            "view": "detail", "reg": "6013", "test_div": "60"}))
+        self.assertEqual(plain["rows"][0]["uin_le"], "600")
+        row = tested["rows"][0]
+        self.assertEqual(row["uin_le"], 10)
+        self.assertEqual(row["uin_le_div10"], 1)
+        self.assertEqual(row["reply"], "03005802")
+        self.assertEqual(row["timestamp"], "2026-01-01 00:00:00")
+        self.assertEqual(row["nn"], "3")
+        self.assertEqual(row["ign"], "0")
+
+        filtered = json.loads(views.dispatch({
+            "view": "detail", "reg": "6013", "test_div": "60",
+            "dfl": json.dumps([{"c": "uin_le", "o": "eq", "v": "10"}]),
+        }))
+        self.assertEqual(filtered["n"], 1)
+        for _ in range(2):   # repeated requests must never divide cumulatively
+            series = json.loads(views.dispatch({
+                "view": "serie", "reg": "6013", "col": "uin_le", "test_div": "60"}))
+            self.assertEqual(series[0]["y"], 10)
+
+        # Known enum labels and textual fields are not numeric test candidates.
+        text = json.loads(views.dispatch({
+            "view": "detail", "reg": "00", "test_div": "60"}))
+        self.assertEqual(text["rows"][0]["val_dec"], "zone_1")
+        self.assertEqual(text["fields"][0]["value"], "zone_1")
+
+        # The request-scoped display transformation never rewrites SQLite.
+        con = sqlite3.connect(self.db_path)
+        try:
+            stored = con.execute("SELECT uin_le FROM mesures WHERE register = ?",
+                                 ("6013",)).fetchone()[0]
+        finally:
+            con.close()
+        self.assertEqual(stored, "600")
+
+    def test_temporary_test_divisor_applies_to_every_csv_field(self):
+        self.load_config_rows(csv_row("6014", "multi", [
+            ("first", "UIN", "", ""), ("second", "UIN", "", ""),
+        ]))
+        self.insert_search_measure("6014", "2026-01-01 00:00:00", "0458023400")
+        tested = json.loads(views.dispatch({
+            "view": "detail", "reg": "6014", "test_div": "60"}))
+        self.assertEqual(tested["rows"][0]["val_dec"], 10)
+        subs = tested["rows"][0]["_subs"]
+        self.assertEqual([s["name"] for s in subs], ["first", "second"])
+        self.assertEqual(subs[0]["value"], 10)
+        self.assertAlmostEqual(subs[1]["value"], 52 / 60)
+        self.assertEqual(tested["fields"][0]["value"], 10)
+        self.assertAlmostEqual(tested["fields"][1]["value"], 52 / 60)
+        series = json.loads(views.dispatch({
+            "view": "serie", "reg": "6014", "col": "dec", "test_div": "60"}))
+        self.assertEqual(series["pts"][0]["y"], 10)
+
+    def test_temporary_test_divisor_preserves_numeric_enum_labels(self):
+        self.load_config_rows(csv_row("6015", "numeric_enum", [
+            ("state", "UCH", "0=zero;1=60", ""), ("value", "UCH", "", ""),
+        ]))
+        self.insert_search_measure("6015", "2026-01-01 00:00:00", "020102")
+        tested = json.loads(views.dispatch({
+            "view": "detail", "reg": "6015", "test_div": "60"}))
+        self.assertEqual(tested["rows"][0]["val_dec"], "60")
+        self.assertEqual(tested["rows"][0]["_subs"][0]["value"], "60")
+        self.assertAlmostEqual(tested["rows"][0]["_subs"][1]["value"], 2 / 60)
+        self.assertEqual(tested["fields"][0]["value"], "60")
+        self.assertAlmostEqual(tested["fields"][1]["value"], 2 / 60)
+        series = json.loads(views.dispatch({
+            "view": "serie", "reg": "6015", "col": "dec", "test_div": "60"}))
+        self.assertIsNone(series["enum"])
+        self.assertAlmostEqual(series["pts"][0]["y"], 1 / 60)
+
+    def test_temporary_test_divisor_preserves_numeric_looking_text(self):
+        self.load_config_rows(csv_row("6016", "text_and_number", [
+            ("raw", "HEX:1", "", ""), ("value", "UCH", "", ""),
+        ]))
+        self.insert_search_measure("6016", "2026-01-01 00:00:00", "026003")
+        tested = json.loads(views.dispatch({
+            "view": "detail", "reg": "6016", "test_div": "60"}))
+        self.assertEqual(tested["rows"][0]["val_dec"], "60")
+        self.assertEqual(tested["rows"][0]["_subs"][0]["value"], "60")
+        self.assertAlmostEqual(tested["rows"][0]["_subs"][1]["value"], 3 / 60)
+        self.assertEqual(tested["fields"][0]["value"], "60")
+        self.assertAlmostEqual(tested["fields"][1]["value"], 3 / 60)
+
+    def test_registers_raw_value_follows_positional_ign(self):
+        with open(self.tpl_path, "a", encoding="utf-8") as f:
+            f.write("boiler_status,BCD,1=standby;2=heating\n")
+        with open(self.csv_path, "a", encoding="utf-8") as f:
+            f.write(csv_row("c04b", "boiler_status", [
+                ("_ignored", "IGN:1", "", ""),
+                ("Boiler status", "boiler_status", "", ""),
+            ]) + "\n")
+        self.assertTrue(csvconfig.load_all())
+        self.insert_search_measure(
+            "c04b", "2026-12-24 00:47:39", "020101", "boiler.boiler_status")
+
+        registers = json.loads(views.dispatch({"view": "registres", "reg": "c04b"}))
+        self.assertEqual(registers[0]["last_raw"], "1")
+        self.assertEqual(registers[0]["last_val"], "standby")
+        con = sqlite3.connect(self.db_path)
+        try:
+            stored = con.execute(
+                "SELECT bcd FROM mesures WHERE register='c04b'").fetchone()[0]
+        finally:
+            con.close()
+        self.assertEqual(stored, "101")  # generic stored column is not rewritten
+
+    def test_z3_heat_request_raw_value_follows_active_direct_read_ign(self):
+        # Keep the active r row first and the legacy w row second, as in the
+        # real configuration. Both main fields intentionally have no name.
+        self.load_config_rows(
+            csv_row("1b19", "z3_heat_request", [
+                ("", "IGN:1", "", ""),
+                ("", "BCD", "0=off;1=on", ""),
+            ], kind="r"),
+            csv_row("1b19", "z3_heat_request", [
+                ("", "BCD", "0=off;1=on", ""),
+                ("Zone number", "IGN", "", ""),
+            ], kind="w"),
+        )
+        cfg = csvconfig.CFG_FMT["1b19"]
+        self.assertEqual((cfg["idx"], cfg["col"]), (1, "bcd"))
+        self.assertEqual(cfg["enum"], {0: "off", 1: "on"})
+        self.insert_search_measure(
+            "1b19", "2026-12-24 00:14:09", "020100",
+            "easy_control_bus.z3_heat_request")
+
+        registers = json.loads(views.dispatch({"view": "registres", "reg": "1b19"}))
+        self.assertEqual(registers[0]["last_raw"], "0")
+        self.assertEqual(registers[0]["last_val"], "off")
+        detail = json.loads(views.dispatch({"view": "detail", "reg": "1b19"}))
+        self.assertEqual(detail["rows"][0]["val_dec"], "off")
+        con = sqlite3.connect(self.db_path)
+        try:
+            stored = con.execute(
+                "SELECT bcd FROM mesures WHERE register='1b19'").fetchone()[0]
+        finally:
+            con.close()
+        self.assertEqual(stored, "100")  # generic stored column is not rewritten
+
     def test_dhw_real_temp_ignores_status_byte_and_uses_uin_little_endian(self):
         with open(self.csv_path, "a", encoding="utf-8") as f:
             f.write(csv_row("6147", "dhw_real_temp", [
@@ -342,6 +558,9 @@ class ViewerCompatibilityTests(unittest.TestCase):
         measures = json.loads(views.dispatch({"view": "mesures", "reg": "6147"}))["rows"]
         self.assertEqual(float(measures[0]["val_dec"]), 10.0)
         self.assertEqual(measures[0]["fmt_used"], "uin_le/10")
+        registers = json.loads(views.dispatch({"view": "registres", "reg": "6147"}))
+        self.assertEqual(registers[0]["last_raw"], "100")
+        self.assertEqual(float(registers[0]["last_val"]), 10.0)
 
     def test_broadcast_only_main_field_uses_right_aligned_fallback(self):
         self.load_config_rows(
@@ -660,6 +879,150 @@ class ViewerCompatibilityTests(unittest.TestCase):
                 self.assertEqual(result["value"], expected)
                 self.assertEqual(result["num"], num)
                 self.assertEqual(result["text"], text)
+
+
+class ConversionTestDivisorTests(unittest.TestCase):
+    """Pure synthetic conversion API tests; no database, CSV or bus access."""
+
+    def convert(self, hex_value, **params):
+        query = {"view": "convert", "hex": hex_value}
+        query.update(params)
+        with mock.patch.object(views.decodeprefs, "refresh",
+                               side_effect=AssertionError("database access")):
+            return json.loads(views.dispatch(query))
+
+    def row(self, payload, type_id):
+        return next(row for row in payload["results"] if row["type"] == type_id)
+
+    def test_conversion_divisor_is_request_scoped_and_not_cumulative(self):
+        plain = self.convert("03005802", offset=1)
+        tested = self.convert("03005802", offset=1, test_div="60")
+        repeated = self.convert("03005802", offset=1, test_div="60")
+        restored = self.convert("03005802", offset=1, test_div="1")
+        for payload in (plain, tested, repeated, restored):
+            self.assertEqual(payload["nn"], 3)
+            self.assertEqual(payload["payload"], "00 58 02")
+            self.assertEqual(payload["offset"], 1)
+        self.assertEqual(self.row(plain, "UIN")["value"], 600)
+        self.assertEqual(self.row(plain, "UIN")["display"], "600")
+        for payload in (tested, repeated):
+            row = self.row(payload, "UIN")
+            self.assertEqual(row["value"], 10)
+            self.assertEqual(row["display"], "10")
+            self.assertEqual(row["raw_value"], 600)
+            self.assertEqual(row["example"], self.row(plain, "UIN")["example"])
+        self.assertEqual(self.row(restored, "UIN")["value"], 600)
+        self.assertEqual(self.row(restored, "UIN")["display"], "600")
+
+    def test_conversion_divisor_preserves_text_dates_errors_and_raw_values(self):
+        numeric_text = self.convert("0160", test_div=60)
+        self.assertEqual(self.row(numeric_text, "UCH")["value"], 1.6)
+        self.assertEqual(self.row(numeric_text, "HEX")["display"], "60")
+        self.assertEqual(self.row(numeric_text, "HEX")["value"], "60")
+
+        weekday = self.convert("0101", test_div=60)
+        self.assertEqual(self.row(weekday, "HDY")["display"], "Mon")
+        self.assertEqual(self.row(weekday, "HDY")["raw_value"], 1)
+
+        dates = self.convert("021504", test_div=60)
+        self.assertEqual(self.row(dates, "HTM")["display"], "21:04")
+        self.assertEqual(self.row(dates, "MIN")["display"], "17:25")
+        self.assertEqual(self.row(dates, "HEX")["display"], "15")
+
+        bits = self.convert("0108", test_div=60)
+        self.assertAlmostEqual(self.row(bits, "BI3")["value"], 1 / 60)
+        self.assertEqual(self.row(bits, "BI3")["raw_value"], 1)
+        self.assertEqual(bits["payload"], "08")
+
+        replacement = self.convert("01ff", test_div=60)
+        self.assertEqual(self.row(replacement, "UCH")["display"], "-")
+        self.assertEqual(self.row(replacement, "UCH")["raw_value"], 255)
+        project = self.convert("01ff", convention="project", test_div=60)
+        self.assertEqual(self.row(project, "UCH")["value"], 4.25)
+        self.assertEqual(self.row(project, "UCH")["raw_value"], 255)
+
+        short_plain = self.convert("020134", ignore_first=1)
+        short_tested = self.convert("020134", ignore_first=1, test_div=60)
+        self.assertEqual(self.row(short_tested, "UIN")["error"],
+                         self.row(short_plain, "UIN")["error"])
+        self.assertIsNone(self.row(short_tested, "UIN")["value"])
+
+    def test_conversion_divisor_invalid_values_restore_normal_decoding(self):
+        for raw in ("", "0", "-2", "abc", "nan", "inf"):
+            with self.subTest(test_div=raw):
+                payload = self.convert("03005802", offset=1, test_div=raw)
+                self.assertEqual(self.row(payload, "UIN")["value"], 600)
+                self.assertEqual(self.row(payload, "UIN")["display"], "600")
+
+
+class ViewerDetailSourceTests(unittest.TestCase):
+
+    def test_raw_csv_line_button_is_available_with_and_without_measurements(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "viewer", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for marker in (
+                "function csvDetailControl(d)",
+                "if (!d.csv_line) return ''",
+                'onclick="csvLineToggle()"',
+                "function csvLineToggle()",
+                "${escHtml(d.csv_line)}"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, html)
+        self.assertEqual(html.count("${csvDetailControl(d)}"), 2)
+
+    def test_full_raw_reply_is_visible_outside_wide_history_table(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "viewer", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for marker in (
+                "function rawReplyDetailControl(m)",
+                "if (!m || !m.reply) return ''",
+                "Reply brute complète (dernière mesure affichée)",
+                'id="dRawReply"',
+                "white-space:pre-wrap;overflow-wrap:anywhere;user-select:text",
+                "${escHtml(m.reply)}",
+                "${rawReplyDetailControl(last)}"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, html)
+
+    def test_temporary_divisor_controls_are_wired_without_persistence(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "viewer", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for marker in (
+                "const testDivisors = {};",
+                "function testDivisorParam(reg)",
+                "function testDivisorControl(reg, compact = false)",
+                "async function testDivisorSet(reg, rawValue)",
+                "y = divideTestValue(y, reg);",
+                "if (testDivisor(reg) !== 1) return null;",
+                "${testDivisorControl(reg)}",
+                "testDivisorControl(reg, true)"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, html)
+        self.assertEqual(html.count("test_div: testDivisorParam(reg)"), 5)
+        self.assertNotIn("localStorage.setItem('testDivisors'", html)
+        self.assertNotIn('localStorage.setItem("testDivisors"', html)
+
+    def test_conversion_divisor_controls_are_wired_without_persistence(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "viewer", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for marker in (
+                'id="toolTestDiv"',
+                "let toolTestDivisor = 1;",
+                "function toolTestDivisorParam()",
+                "async function toolTestDivisorSet(rawValue)",
+                "test_div: toolTestDivisorParam()",
+                "' | test /' + toolTestDivisor",
+                "Valeur brute (sans test)",
+                'onclick="toolTestDivisorSet(1)"'):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, html)
+        self.assertEqual(html.count("test_div: toolTestDivisorParam()"), 1)
+        self.assertNotIn("localStorage.setItem('toolTestDivisor'", html)
+        self.assertNotIn('localStorage.setItem("toolTestDivisor"', html)
 
 
 if __name__ == "__main__":

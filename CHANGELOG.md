@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+- Detail and Hunt charts now offer a temporary **test / …** divisor per register.
+  In Hunt, the synchronized control is visible directly in every list chip as well
+  as in the format column, without horizontal scrolling. For example, `/60` applies an additional division to every numeric decoded
+  value, including generic columns of unknown registers and all fields of a
+  multi-value telegram. Detail filters and historical/main/Hunt series use the
+  same request-scoped `test_div`; new Hunt live points are divided once in the
+  browser. Text (including numeric-looking text), enum labels, units, replies
+  and metadata stay unchanged. Nothing is persisted to localStorage, CSV or
+  SQLite. `/1` or a page reload
+  disables the test. Added synthetic backend and frontend source regressions.
+- Outils now has its own temporary **test / …** divisor for converted values.
+  It applies after the builtin decoding to numeric and bit results, while raw
+  values, numeric-looking text, dates/times, labels, errors and official examples
+  remain unchanged. The request-scoped `view=convert` parameter is memory-only in
+  the browser, with `/1` or reload restoring normal results and no cumulative
+  division. Added pure synthetic API regressions and frontend source checks.
+- Register Detail now shows the complete raw reply of the latest displayed
+  measurement in a wrapped block above the history. Long multi-value telegrams
+  remain fully visible instead of being hidden by the wide, non-wrapping history
+  table. The reply is HTML-escaped and the stored data/decoding are unchanged.
+  Added a frontend source regression.
+- Enum chart y axes now show exactly the sorted unique values present in the
+  data, with every tick displayed. Known values use their enum label and unknown
+  values keep their number; intermediate values absent from the data are no
+  longer invented by a fixed numeric step. Shared Hunt axes still require the
+  same enum map for every grouped register. Added frontend source regressions.
+- When a register has several active CSV definitions, an exact `r` row now takes
+  priority over earlier or later `b`, `w` and other rows. Its fields, display
+  format and Detail source line are selected together, plus the fallback name
+  when the `r` row defines one. The first
+  exact `r` wins among duplicates; numbered `r1`...`r9` variants and registers
+  without an exact `r` retain the historical file order. Added synthetic
+  priority and decoding regressions.
+- Corrected the active CSV definition of `c04b` / `boiler.boiler_status` to
+  `IGN:1 + boiler_status`, restoring the ignored status byte before template
+  decoding in `mira_c_green_custom.csv`. The active `boiler_status` template now
+  uses `BCD` (one byte, equivalent to `BCD:1` for its length). Added a synthetic
+  regression test proving that Detail Recalculate reloads changed template types
+  from `BCD:2` to `BCD:1`.
+- Register Detail now has a **📄 Voir la ligne CSV** button for every register
+  with an active CSV definition, including registers without measurements. The
+  detail API returns the exact selected active source row from `CFG_LINES` as
+  `csv_line`, and the UI displays it escaped in a collapsible block. Added
+  synthetic API and frontend source regression tests.
+- Hunt **Sync graphes** is now enabled by default when no preference has been
+  saved; an explicit saved opt-out is still respected. Every Hunt plot area now
+  uses the widest natural Y-axis width in the group, so numeric and enum scales
+  start at the same horizontal pixel without truncating labels, while all charts
+  retain the same absolute time range. Added fake-chart behavioral coverage for
+  different and changing axis widths plus frontend source regressions.
+- Fixed **Sync graphes** propagation when the checkbox state or a rebuilt Hunt
+  chart disagreed with the internal chart marker. Zoom and pan now use the visible
+  checkbox and `#huntCharts` membership, include the triggering chart, and leave
+  the main chart independent. Added source regression coverage and a behavioral
+  test with fake charts.
+- Added **Sync graphes** to the Hunt charts. When enabled, every group shares the
+  same time range and wheel zoom, drag panning, +/− buttons and reset on one chart
+  apply to all. Automatic mode follows the union of all histories during polling;
+  a manual shared window remains fixed until reset. The preference is persisted
+  in the browser. Added frontend source regression coverage.
+
 ## v1.1 (2026-12-24)
 
 - Added **🧰 Outils**, a read-only builtin data-type converter. It accepts complete

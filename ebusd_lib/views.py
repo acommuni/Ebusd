@@ -5,6 +5,7 @@ Each view returns a JSON string; the webserver only frames the HTTP part.
 Kept verbatim from the former viewer.py route_data, including the traces
 (logs/viewer.log) used to diagnose the running code."""
 import json
+import math
 import re
 import sqlite3
 import time
@@ -12,7 +13,8 @@ import time
 from . import (csvconfig, config, datatypes, dbstore, decodeprefs, dumpcompare,
                dumpsessions, ebusd, huntadv, unitreads, valuesearch)
 from .decoding import (decode_dump, decode_telegram, enum_str, fmt_display, fmt_label,
-                      num_from_reply, raw_mismatch_value, reply_kind, val_from_reply)
+                      main_field_from_reply, num_from_reply, raw_mismatch_value,
+                      reply_kind, val_from_reply)
 from .filters import (DETAIL_FCOLS, FILT_OPS, FMT_OK, build_where, dflt_match)
 from .logutil import log
 from .paths import DB
@@ -33,6 +35,100 @@ def _shift_generic_row(reg, row):
             row[col] = value
     row["ignore_first"] = True
     return True
+
+
+# Temporary, request-scoped display divisor. These are decoded numeric columns,
+# not metadata: reply, timestamps, NN/IGN, register names and units stay intact.
+TEST_DIV_COLS = frozenset({
+    "val_dec", "uch", "uch_signed", "bcd", "uin_le", "uin_le_div10",
+    "sin_le", "sin_le_div10", "uin_be", "uin_be_div10", "sin_be",
+    "sin_be_div10", "uin3_le", "uin3_le_div10",
+})
+
+
+def _test_divisor(q):
+    """Return a finite positive request divisor, defaulting to no test."""
+    try:
+        value = float(q.get("test_div", 1))
+    except (TypeError, ValueError):
+        return 1.0
+    return value if math.isfinite(value) and value > 0 else 1.0
+
+
+def _divide_test_value(value, divisor, field=None):
+    """Divide numeric display values, preserving text, enums and empty values.
+
+    A decoded field carries its raw numeric value separately from its display
+    value.  Use that relationship to preserve even a numeric-looking enum label;
+    raw chart series deliberately call this helper without a field context.
+    """
+    if divisor == 1 or value in (None, "") or isinstance(value, bool):
+        return value
+    enum = (field or {}).get("enum")
+    if enum:
+        raw_num = (field or {}).get("raw_num")
+        if raw_num is None:
+            # fmt_display() has no positional field context, but its enum map
+            # still lets us recognize labels such as "60" as text, not numbers.
+            is_label = any(str(value) == str(label) for label in enum.values())
+        else:
+            try:
+                label = enum.get(int(raw_num))
+            except (TypeError, ValueError):
+                label = None
+            is_label = label is not None and str(value) == str(label)
+        if is_label:
+            return value
+    # Positional text/bit fields have no numeric raw value. In particular, a
+    # HEX display string such as "60" must not become a numeric test candidate.
+    if ((field or {}).get("base") and (field or {}).get("raw_num") is None
+            and (field or {}).get("base_num") is None):
+        return value
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return value
+    if not math.isfinite(number):
+        return value
+    divided = number / divisor
+    if not math.isfinite(divided):
+        return value
+    return int(divided) if divided.is_integer() else divided
+
+
+def _divide_test_row(row, divisor, main_field=None, sub_fields=None):
+    """Apply a display test to one detail row without touching stored data."""
+    if divisor == 1:
+        return
+    for col in TEST_DIV_COLS:
+        if col in row:
+            row[col] = _divide_test_value(
+                row[col], divisor, main_field if col == "val_dec" else None)
+    for i, sub in enumerate(row.get("_subs") or []):
+        field = sub_fields[i] if sub_fields and i < len(sub_fields) else None
+        sub["value"] = _divide_test_value(sub.get("value"), divisor, field)
+
+
+def _divide_test_conversion(payload, divisor):
+    """Divide numeric builtin results after decoding, preserving raw metadata."""
+    if divisor == 1:
+        return
+    for result in payload.get("results") or []:
+        # Dates/times and strings can contain digits but are not numeric test
+        # candidates. Strict replacements and weekday labels also stay text.
+        if result.get("error") or result.get("family") not in ("number", "bits"):
+            continue
+        value = result.get("value")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        divided = _divide_test_value(value, divisor)
+        if isinstance(divided, bool) or not isinstance(divided, (int, float)):
+            continue
+        result["value"] = divided
+        result["display"] = (str(divided) if isinstance(divided, int)
+                             else format(divided, ".15g"))
+        # raw_value, offset, size, errors and the official example deliberately
+        # retain their unscaled values for comparison with the tested display.
 
 
 def _measurement_tracking_sql():
@@ -72,6 +168,7 @@ def dispatch(q):
                     convention=q.get("convention", "john30"),
                     ignore_first=q.get("ignore_first", ""),
                     length=q.get("length", "default"))
+                _divide_test_conversion(payload, _test_divisor(q))
             out = json.dumps(payload, ensure_ascii=False)
         except (TypeError, ValueError) as e:
             out = json.dumps({"error": str(e)}, ensure_ascii=False)
@@ -416,8 +513,14 @@ def dispatch(q):
                             break
                 r["last_raw"] = ("" if val is None else str(val))
                 r["last_val"] = fmt_display(cfg, val) if (val is not None and cfg) else ("" if val is None else str(val))
-                # positional decoding: the main field may follow IGN bytes
-                vp = val_from_reply(reg, last["reply"])
+                # Positional decoding keeps raw and displayed values aligned with
+                # the main CSV field, including leading IGN bytes. last_raw stays
+                # unscaled and unlabelled; stored generic columns remain unchanged.
+                main_field, _right_aligned = main_field_from_reply(reg, last["reply"])
+                vp = main_field.get("value") if main_field is not None else None
+                if main_field is not None and main_field.get("base_num") is not None:
+                    raw = main_field["base_num"]
+                    r["last_raw"] = str(int(raw)) if float(raw).is_integer() else f"{raw:g}"
                 if vp is not None:
                     r["last_val"] = str(vp)
                 r["unit"] = (cfg or {}).get("unit", "") or ""
@@ -603,6 +706,7 @@ def dispatch(q):
             out = view_detail(q, w, params)
     elif view == "serie":
         reg, col = q.get("reg", ""), q.get("col", "")
+        test_div = _test_divisor(q)
         if config.RX_ID.match(reg) and col in FMT_OK:
             if decodeprefs.ignore_first_byte(reg):
                 con = sqlite3.connect(DB, timeout=10)
@@ -625,6 +729,11 @@ def dispatch(q):
                     "SELECT timestamp ts, " + col + " y FROM mesures"
                     " WHERE register = ? AND " + w + " ORDER BY timestamp",
                     [reg] + params)
+            if test_div != 1:
+                points = json.loads(out)
+                for point in points:
+                    point["y"] = _divide_test_value(point.get("y"), test_div)
+                out = json.dumps(points, ensure_ascii=False)
             npts = len(json.loads(out))
             log(f"TRACE register {reg} column {col}: {npts} points [{params[0]} .. {params[1]}]")
         elif config.RX_ID.match(reg) and col == "dec":
@@ -643,10 +752,13 @@ def dispatch(q):
                 v = num_from_reply(reg, r["reply"])
                 if v is not None:
                     pts.append({"ts": r["ts"], "y": v})
-            # enum map of the main field: lets the front display labels on the y axis
+            if test_div != 1:
+                for point in pts:
+                    point["y"] = _divide_test_value(point.get("y"), test_div)
+            # Enum labels describe unscaled values; a numeric test divides them.
             cfg = csvconfig.CFG_FMT.get(reg)
             emap = None
-            if cfg and cfg.get("enum"):
+            if test_div == 1 and cfg and cfg.get("enum"):
                 emap = {str(k): v for k, v in cfg["enum"].items()}
             out = json.dumps({"pts": pts, "enum": emap,
                               "text": bool(cfg and cfg.get("col") == "dec")}, ensure_ascii=False)
@@ -663,6 +775,7 @@ def dispatch(q):
 def view_detail(q, w, params):
     """History of one register: pagination + Excel-like filters + field defs."""
     reg = q.get("reg", "")
+    test_div = _test_divisor(q)
     # history pagination: page of 20 rows (front), 200 max
     try:
         dlimit = min(max(int(q.get("limit", 20)), 1), 200)
@@ -723,18 +836,22 @@ def view_detail(q, w, params):
                 r["val_dec"] = fmt_display(cfg, raw)
             r["unit"] = (cfg.get("unit") or "").strip()
         # main field: positional decoding (handles leading IGN bytes)
-        vp = val_from_reply(reg, r.get("reply"))
+        main_field, _right_aligned = main_field_from_reply(reg, r.get("reply"))
+        vp = main_field.get("value") if main_field else None
         if vp is not None:
             r["val_dec"] = str(int(vp)) if isinstance(vp, float) and vp.is_integer() else str(vp)
         # sub-elements: one row per intermediate field of the telegram
         r["_subs"] = []
+        sub_fields = []
         if multi and r.get("reply"):
             for f in decode_telegram(r["reply"], fields, reg=reg):
                 if (f.get("name") and not f["name"].startswith("_")
                         and not f["typ"].startswith("IGN")):
+                    sub_fields.append(f)
                     r["_subs"].append({"name": f["name"], "typ": f["typ"],
                                        "unit": f.get("unit") or "",
                                        "value": "" if f.get("value") is None else f.get("value")})
+        _divide_test_row(r, test_div, main_field or cfg, sub_fields)
     n = nall
     if dflts:
         # Excel-like filters: keep the matching rows, then paginate
@@ -753,7 +870,8 @@ def view_detail(q, w, params):
     decoded = decode_telegram(lastreply, csvconfig.CFG_FIELDS.get(reg, []), reg=reg)
     flds = [{"name": f["name"], "part": f["part"], "typ": f["typ"],
              "div": (f["div"] if f["div"] != int(f["div"]) else int(f["div"])),
-             "unit": f["unit"], "col": f["col"], "value": f["value"],
+             "unit": f["unit"], "col": f["col"],
+             "value": _divide_test_value(f["value"], test_div, f),
              "vals": enum_str(f.get("enum"))}
             for f in decoded]
     return ('{"n":' + str(n)
@@ -764,4 +882,5 @@ def view_detail(q, w, params):
             + ',"ignore_override":' + json.dumps(pref_state["override"])
             + ',"global_ignore_first":' + json.dumps(pref_state["global"])
             + ',"has_csv_definition":' + json.dumps(pref_state["configured"])
+            + ',"csv_line":' + json.dumps(csvconfig.CFG_LINES.get(reg, ""), ensure_ascii=False)
             + ',"rows":' + rows + "}")

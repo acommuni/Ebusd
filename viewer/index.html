@@ -27,8 +27,11 @@
   .vbtn.active { background: #16324f; color: #fff; border-color: #16324f; }   /* active view */
   #tbl th, #tbl td { white-space: nowrap; }   /* truncated columns -> horizontal scroll */
   #tbl td.wrap { white-space: normal; width: 220px; min-width: 220px; max-width: 220px; overflow-wrap: anywhere; }   /* same fixed format width in Registers and Hunt */
-  .huntFmtControl { display: flex; align-items: center; gap: 5px; }
+  .huntFmtControl { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .huntFmtSel { width: 125px; min-width: 0; padding: 1px 2px; font-size: 10px; }
+  .testDivControl { display: inline-flex; align-items: center; gap: 3px; margin-left: 5px; color: #8a5a00; font-size: 10px; white-space: nowrap; }
+  .testDivControl input { width: 58px; padding: 1px 2px; font-size: 10px; }
+  .testDivReset { padding: 1px 4px; font-size: 10px; cursor: pointer; }
   .huntFmtActual { color: #17653a; font-size: 10px; font-weight: bold; overflow-wrap: anywhere; min-width: 0; flex: 1; }
   /* collapsed filter row: overlays the table, never widens the columns */
   #tbl tr.fltrow th { padding: 0; height: 20px; position: sticky; top: 24px; z-index: 5; }   /* stays visible under the titles when scrolling */
@@ -62,8 +65,10 @@
   .bouge { color: #b35c00; font-weight: bold; }
   .inv { color: #2a7d2a; }
   .tag { display: inline-block; padding: 0 6px; border-radius: 8px; background: #d8e4f0; font-size: 11px; }
-  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #ffe3b3; font-size: 12px; margin: 0 2px; }
+  .chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 10px; background: #ffe3b3; font-size: 12px; margin: 0 2px; vertical-align: middle; }
   .chip a { color: #c1121f; text-decoration: none; font-weight: bold; margin-left: 4px; }
+  .chip .testDivControl { margin-left: 5px; }
+  .chip .testDivControl input { width: 52px; }
   /* Keep long hunt lists and their controls reachable in the fixed-height pane. */
   #huntBox { min-height: 0; overflow: auto; }
   #huntChips { display: block; max-height: 132px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; margin: 4px 0; padding: 3px; border: 1px solid #c9e7d2; background: #fff; }
@@ -321,6 +326,7 @@
       <button id="huntGraphOnlyBtn" onclick="huntGraphApply('only')" title="show only the selected registers on the hunt charts">◉ Only</button>
       <button id="huntRemoveSelectedBtn" onclick="huntRemoveSelected()" title="remove the selected registers from the hunt list; measurement history is kept">🗑 Delete selected</button>
       <button onclick="huntChartReload()" title="reload the history into the hunt chart">↻ Chart</button>
+      <label title="Tous les graphes Hunt partagent la même période. Molette, déplacement, boutons et double-clic sur l’un s’appliquent alors à tous."><input type="checkbox" id="huntSyncGraphs" onchange="huntTimeSyncToggle(this.checked)"> Sync graphes</label>
       <button onclick="huntClear()" title="remove every register from the hunt list (sqlite + local)" style="float:right">🗑 Clear list</button>
       <hr>
       <button type="button" onclick="vsToggle()" title="find registers whose stored values match a number under any encoding; read-only search">🔎 Search by value</button>
@@ -386,9 +392,13 @@
       <option value="john30">john30 strict</option>
       <option value="project">Projet (historique)</option>
     </select></label>
+    <span class="testDivControl" title="Diviseur supplémentaire après conversion, temporaire et sans écriture CSV/base. Les valeurs brutes, textes, dates et erreurs restent inchangés.">
+      <label>test / <input id="toolTestDiv" type="number" value="1" min="0.000001" step="any" size="6" onchange="toolTestDivisorSet(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();toolTestDivisorSet(this.value);}"></label>
+      <button type="button" id="toolTestDivReset" onclick="toolTestDivisorSet(1)" title="Désactiver le diviseur de test">/1</button>
+    </span>
     <button type="button" onclick="toolsConvert()">Convertir</button>
   </div>
-  <details class="haHelp" style="margin:4px 0"><summary>Conventions et références john30</summary><div style="padding-top:4px">La longueur globale s’applique à STR, NTS, HEX, IGN et BCD, y compris leurs variantes. <b>*</b> prend tous les octets restants. <b>Ajuster sur Exemple</b> calcule <code>taille NN - offset - IGN:1</code> sans désactiver IGN. La convention john30 affiche <code>-</code> pour les valeurs de remplacement et signale les valeurs invalides. La convention Projet conserve les remplacements bruts et le BCD permissif historiques du viewer. Les diviseurs propres aux champs CSV ne font pas partie du type builtin. Références : <a href="https://github.com/john30/ebusd/wiki/4.3.-Builtin-data-types" target="_blank" rel="noopener">types builtin</a>, <a href="https://github.com/john30/ebusd/blob/master/src/lib/ebus/datatype.cpp" target="_blank" rel="noopener">datatype.cpp</a>, <a href="https://github.com/john30/ebusd/blob/master/src/lib/ebus/test/test_data.cpp" target="_blank" rel="noopener">vecteurs test_data.cpp</a>.</div></details>
+  <details class="haHelp" style="margin:4px 0"><summary>Conventions et références john30</summary><div style="padding-top:4px">La longueur globale s’applique à STR, NTS, HEX, IGN et BCD, y compris leurs variantes. <b>*</b> prend tous les octets restants. <b>Ajuster sur Exemple</b> calcule <code>taille NN - offset - IGN:1</code> sans désactiver IGN. La convention john30 affiche <code>-</code> pour les valeurs de remplacement et signale les valeurs invalides. La convention Projet conserve les remplacements bruts et le BCD permissif historiques du viewer. Les diviseurs propres aux champs CSV ne font pas partie du type builtin. Le contrôle <b>test / …</b> applique ensuite un diviseur temporaire à toutes les valeurs numériques converties, y compris les bits ; les valeurs brutes, textes, dates, erreurs et exemples restent inchangés. <b>/1</b> ou un rechargement de la page désactive le test. Références : <a href="https://github.com/john30/ebusd/wiki/4.3.-Builtin-data-types" target="_blank" rel="noopener">types builtin</a>, <a href="https://github.com/john30/ebusd/blob/master/src/lib/ebus/datatype.cpp" target="_blank" rel="noopener">datatype.cpp</a>, <a href="https://github.com/john30/ebusd/blob/master/src/lib/ebus/test/test_data.cpp" target="_blank" rel="noopener">vecteurs test_data.cpp</a>.</div></details>
   <div id="toolMeta"></div>
   <div id="toolStatus" role="status"></div>
   <div id="toolResults"></div>
@@ -398,6 +408,24 @@ let rows = [], sortKey = 'register', sortDir = 1, chart = null;
 let view = 'registres', pageIdx = 0; const PAGE = 1000;
 let dumpSessions = [], dumpSelected = '';
 let decodePrefs = { global: false, overrides: {} };
+// Temporary per-register display tests. Deliberately not persisted: a reload
+// restores the normal CSV/generic decoding and never writes the database.
+const testDivisors = {};
+
+function testDivisor(reg) {
+  const value = Number(testDivisors[reg]);
+  return isFinite(value) && value > 0 ? value : 1;
+}
+function testDivisorParam(reg) {
+  const value = testDivisor(reg);
+  return value === 1 ? '' : String(value);
+}
+function divideTestValue(value, reg) {
+  const divisor = testDivisor(reg);
+  if (divisor === 1 || value === null || value === undefined || value === '' || typeof value === 'boolean') return value;
+  const number = Number(value);
+  return isFinite(number) ? number / divisor : value;
+}
 
 // ---- Data layer: the server queries sqlite and returns JSON ----
 async function api(params) {
@@ -784,6 +812,26 @@ function loadData(keepPage) {
 
 // ---- TOOLS view: pure john30 builtin data-type conversions, no bus or DB ----
 let toolTypes = [], toolResults = [], toolLastData = null;
+// Conversion-only display test. Like register divisors, this lives only in
+// page memory: /1 or a reload restores the unscaled builtin results.
+let toolTestDivisor = 1;
+function toolTestDivisorParam() {
+  return toolTestDivisor === 1 ? '' : String(toolTestDivisor);
+}
+async function toolTestDivisorSet(rawValue) {
+  const value = Number(rawValue);
+  const input = document.getElementById('toolTestDiv');
+  if (!isFinite(value) || value <= 0) {
+    input.value = String(toolTestDivisor);
+    const status = document.getElementById('toolStatus');
+    status.style.color = '#c1121f';
+    status.textContent = 'ERREUR: le diviseur de test doit être un nombre strictement positif.';
+    return;
+  }
+  toolTestDivisor = value;
+  input.value = String(value);
+  await toolsConvert();
+}
 for (let size = 1; size <= 31; size++) {
   const option = document.createElement('option');
   option.value = String(size);
@@ -813,7 +861,8 @@ async function toolsConvert() {
       offset: document.getElementById('toolOffset').value || '0',
       ignore_first: document.getElementById('toolIgnoreFirst').checked ? '1' : '0',
       length: document.getElementById('toolLength').value,
-      convention: document.getElementById('toolConvention').value });
+      convention: document.getElementById('toolConvention').value,
+      test_div: toolTestDivisorParam() });
     toolResults = data.results || [];
     toolLastData = data;
     document.getElementById('toolMeta').textContent =
@@ -821,7 +870,8 @@ async function toolsConvert() {
       ' | payload=' + (data.payload || '') +
       ' | offset=' + data.offset + (data.ignore_first ? ' (IGN:1 inclus)' : '') +
       ' | longueur=' + (data.length === 'default' ? 'défaut' : data.length) +
-      ' | convention=' + data.convention;
+      ' | convention=' + data.convention +
+      (toolTestDivisor === 1 ? '' : ' | test /' + toolTestDivisor);
     renderTools(data);
   } catch (e) {
     toolResults = [];
@@ -867,7 +917,7 @@ function renderTools(data) {
   }).join('');
   document.getElementById('toolResults').innerHTML = `<table>
     <thead><tr><th>Type</th><th>Description</th><th>Offset</th><th>Taille</th>
-    <th>Valeur</th><th>Valeur brute</th><th>Erreur</th><th>Exemple john30</th></tr></thead>
+    <th>Valeur affichée</th><th>Valeur brute (sans test)</th><th>Erreur</th><th>Exemple john30</th></tr></thead>
     <tbody>${rowsHtml}</tbody></table>`;
 }
 function toolExample(type) {
@@ -1198,7 +1248,8 @@ async function loadRegs() {
       if (!r.sub) {
         const prev = huntInfo[r.register] || {};
         huntInfo[r.register] = { unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0],
-          last_val: r.last_val, fmt: huntAutoFmt(r), has_fmt: !!r.has_fmt, col: prev.col || '' };
+          last_val: r.last_val, fmt: huntAutoFmt(r), has_fmt: !!r.has_fmt,
+          col: prev.col || '', enum: prev.enum || null };
       }
     });
     if (document.getElementById('fMoving').checked) rows = rows.filter(r => r.dmax > 1);
@@ -1290,7 +1341,10 @@ function renderRegs() {
     + (fltActive(rFlt) ? ` — ${mains.length} shown (column filter)` : '');
   fltRefocus();
   fltStickyTop();
-  if (view === 'hunt') huntSelectionStatus();
+  if (view === 'hunt') {
+    huntSelectionStatus();
+    huntRenderChips(); // keep the visible chip divisors synchronized with the table
+  }
 }
 function sortMark(k) {   // arrow showing the active sort column
   return sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '';
@@ -1519,6 +1573,10 @@ try {
 huntSave();   // persist the deduplicated/canonical caches immediately
 huntSelectionSave(); huntGraphSave(); huntFormatSave();
 let huntTimer = null, huntCharts = [], huntSig = '', huntEnd = 0;
+let huntTimeSyncEnabled = localStorage.getItem('huntTimeSync') !== '0';
+let huntTimeSyncRange = null;   // null = shared automatic full range; otherwise the user's shared window
+let huntYAxisWidth = 0;         // shared natural maximum, measured across Hunt charts
+document.getElementById('huntSyncGraphs').checked = huntTimeSyncEnabled;
 let huntPollList = null;   // null = whole hunt list; array = selected periodic poll
 const huntData = {};   // reg -> live points [{x: Date, y, ts, reg}]
 const huntInfo = {};   // reg -> metadata plus the format actually loaded in its chart
@@ -1618,7 +1676,7 @@ function huntRemoveSelected() {
 }
 function huntRenderChips() {
   document.getElementById('huntChips').innerHTML = huntList.map(r =>
-    `<span class="chip">${r}<a href="#" onclick="huntRemove('${r}');return false" title="remove from the hunt list">✕</a></span>`).join(' ');
+    `<span class="chip">${r}<a href="#" onclick="huntRemove('${r}');return false" title="remove from the hunt list">✕</a>${testDivisorControl(r, true)}</span>`).join(' ');
   const b = document.getElementById('huntFilterBtn');
   b.textContent = 'Filter all views: ' + (huntFilter ? 'ON' : 'OFF');
   b.style.background = huntFilter ? '#2a9d3f' : '';
@@ -1818,10 +1876,13 @@ async function loadHunt() {
       r.dmax = Math.max(...dcols.map(c => r[c] || 0));
       const autoFmt = huntAutoFmt(r);
       r.fmt = fmtCol(document.getElementById('fFmt').value, r);
-      if (!r.sub) huntInfo[r.register] = {
-        unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val,
-        fmt: autoFmt, has_fmt: !!r.has_fmt, col: (huntInfo[r.register] || {}).col || ''
-      };
+      if (!r.sub) {
+        const prev = huntInfo[r.register] || {};
+        huntInfo[r.register] = {
+          unit: r.unit || '', name: (r.csv_id || '').split(' · ')[0], last_val: r.last_val,
+          fmt: autoFmt, has_fmt: !!r.has_fmt, col: prev.col || '', enum: prev.enum || null
+        };
+      }
     });
     renderRegs();
     huntChartSync();   // unit info may have changed the grouping
@@ -1864,7 +1925,7 @@ function huntFormatCell(r) {
   return '<span class="huntFmtControl"><select class="huntFmtSel" data-reg="' + reg
     + '" title="Format for this Hunt register only; default follows the global Format menu and auto rule">'
     + options.join('') + '</select><span class="huntFmtActual" title="format actually loaded">'
-    + escHtml(actual) + '</span></span>';
+    + escHtml(actual) + '</span>' + testDivisorControl(reg, true) + '</span>';
 }
 async function huntFormatSet(reg, col) {
   if (!validReg(reg) || (col && !HUNT_FMTS.includes(col))) throw new Error('Invalid Hunt format.');
@@ -1894,8 +1955,9 @@ function huntGroups() {
     const unit = (info.unit || '').trim();
     const col = info.col || huntCol(reg);
     const scale = huntScale(reg);
-    const key = JSON.stringify([unit, col, scale.key]);
-    if (!gs[key]) gs[key] = { unit, col, scale, regs: [] };
+    const test = testDivisor(reg);
+    const key = JSON.stringify([unit, col, scale.key, test]);
+    if (!gs[key]) gs[key] = { unit, col, scale, test, regs: [] };
     gs[key].regs.push(reg);
   }
   return Object.values(gs).sort((a, b) =>
@@ -1903,11 +1965,27 @@ function huntGroups() {
     || a.scale.key.localeCompare(b.scale.key));
 }
 function huntSignature(groups) {
-  return groups.map(g => JSON.stringify([g.unit, g.col, g.scale.key, g.regs])).join(';');
+  return groups.map(g => JSON.stringify([g.unit, g.col, g.scale.key, g.test, g.regs])).join(';');
+}
+// A shared Y axis is labelled only when every register uses the same enum map.
+// Tooltips always use each register's own map, even when the axis stays numeric.
+function huntSharedEnum(regs) {
+  let shared = null, expected = '';
+  for (const reg of regs) {
+    if (testDivisor(reg) !== 1) return null;   // divided numbers are not enum keys
+    const emap = (huntInfo[reg] || {}).enum;
+    const entries = Object.entries(emap || {}).sort(([a], [b]) => a.localeCompare(b));
+    if (!entries.length) return null;
+    const signature = JSON.stringify(entries);
+    if (shared === null) { shared = emap; expected = signature; }
+    else if (signature !== expected) return null;
+  }
+  return shared;
 }
 function huntChartDestroy() {
   for (const c of huntCharts) c.destroy();
   huntCharts = [];
+  huntYAxisWidth = 0;
   if (typeof statsCharts !== 'undefined') statsChartDestroy();
 }
 function huntChartBuild() {
@@ -1917,17 +1995,21 @@ function huntChartBuild() {
   const groups = huntGroups();
   huntSig = huntSignature(groups);
   for (const g of groups) {
+    const emap = huntSharedEnum(g.regs);
     const div = document.createElement('div');
     div.className = 'huntGrp';
     div.innerHTML = '<div class="gtitle" title="click a register line for its detail view">'
       + (g.unit || 'no unit') + ' · ' + g.col + ' · ' + g.scale.label
+      + (g.test !== 1 ? ' · test /' + g.test : '')
       + '</div><div class="cwrap"><canvas></canvas></div>';
     box.appendChild(div);
+    const y = yOpts(g.regs.flatMap(r => huntData[r] || []), emap);
+    y.afterFit = huntYAxisFit;   // align plot starts even with long enum labels
     const ch = new Chart(div.querySelector('canvas'), {
       type: 'line',
       data: { datasets: g.regs.map((r, i) => {
         const name = (huntInfo[r] && huntInfo[r].name) ? ' ' + huntInfo[r].name : '';
-        return { label: r + name, reg: r,
+        return { label: r + name + (testDivisor(r) !== 1 ? ' · test /' + testDivisor(r) : ''), reg: r,
                  data: huntData[r] || (huntData[r] = []),
                  borderWidth: 2, pointRadius: 1.5, pointHitRadius: 8, tension: .2,
                  borderColor: HUNT_COLORS[i % HUNT_COLORS.length] };
@@ -1939,17 +2021,78 @@ function huntChartBuild() {
           const reg = c.data.datasets[el.datasetIndex].reg;
           if (reg) detail(reg, false);
         },
-        scales: { x: xOpts(), y: yOpts(g.regs.flatMap(r => huntData[r] || [])) } }
+        plugins: { tooltip: { callbacks: {
+          label: ctx => ttLabel(ctx, testDivisor(ctx.dataset.reg) === 1 ? (huntInfo[ctx.dataset.reg] || {}).enum : null)
+        } } },
+        scales: { x: xOpts(), y } }
     });
-    attachTimeZoom(ch);
+    attachTimeZoom(ch, 'hunt');
     huntCharts.push(ch);
   }
+  huntChartApplyTimeSync();
 }
 // rebuild only when the grouping actually changed (format, unit or scale)
 function huntChartSync() {
   const sig = huntSignature(huntGroups());
-  if (sig !== huntSig) huntChartBuild();
+  if (sig !== huntSig) { huntChartBuild(); return; }
   for (const c of huntCharts) c.update('none');
+  huntChartApplyTimeSync();
+}
+function huntTimeSyncToggle(enabled) {
+  const wasAutomatic = huntTimeSyncRange === null;
+  huntTimeSyncEnabled = !!enabled;
+  const box = document.getElementById('huntSyncGraphs');
+  if (box) box.checked = huntTimeSyncEnabled;   // keep the visible source of truth aligned
+  localStorage.setItem('huntTimeSync', huntTimeSyncEnabled ? '1' : '0');
+  huntTimeSyncRange = null;
+  if (huntTimeSyncEnabled) {
+    huntChartApplyTimeSync();
+  } else if (wasAutomatic) {
+    // Restore independent automatic ranges if no shared user zoom was active.
+    for (const c of huntCharts) resetTimeZoom(c);
+  }
+}
+function huntYAxisFit(scale) {
+  // Chart.js measures each Y axis independently. Once every natural width is
+  // known, applying the maximum keeps every plot's left edge at the same pixel.
+  if (huntYAxisWidth > 0) scale.width = huntYAxisWidth;
+}
+function huntAlignChartAreas() {
+  if (!huntCharts.length) return;
+  // Re-measure natural widths so new or longer enum labels cannot leave a
+  // stale fixed width behind. X ranges in options are preserved by update().
+  huntYAxisWidth = 0;
+  for (const c of huntCharts) c.update('none');
+  let width = 0;
+  for (const c of huntCharts) {
+    const current = Number(c.scales.y && c.scales.y.width);
+    if (isFinite(current) && current > width) width = current;
+  }
+  if (width <= 0) return;
+  huntYAxisWidth = width;
+  for (const c of huntCharts) c.update('none');
+}
+function huntFullTimeRange() {
+  let min = Infinity, max = -Infinity;
+  for (const c of huntCharts) {
+    const x = c.options.scales && c.options.scales.x;
+    if (!x || !c.scales.x) continue;
+    // Let each scale compute its automatic range, then take their union.
+    delete x.min; delete x.max;
+    c.update('none');
+    let lo = Number(c.scales.x.min), hi = Number(c.scales.x.max);
+    if (!isFinite(lo) || !isFinite(hi)) continue;
+    if (hi === lo) { lo -= 500; hi += 500; }
+    min = Math.min(min, lo); max = Math.max(max, hi);
+  }
+  return isFinite(min) && isFinite(max) && max > min ? { min, max } : null;
+}
+function huntChartApplyTimeSync() {
+  huntAlignChartAreas();   // visual alignment also applies when sync is disabled
+  if (!huntTimeSyncIsEnabled() || !huntCharts.length) return;
+  const range = huntTimeSyncRange || huntFullTimeRange();
+  if (!range) return;
+  for (const c of huntCharts) setTimeChartRange(c, range);
 }
 async function huntChartReload(onlyReg) {
   // hunt charts always show the WHOLE known history: the From/to date filters
@@ -1962,15 +2105,18 @@ async function huntChartReload(onlyReg) {
     const info = huntInfo[reg] || (huntInfo[reg] = {});
     let col = huntCol(reg);
     info.col = col;
+    info.enum = null;
     try {
-      let res = await api({ view: 'serie', reg, col, from, to });
+      let res = await api({ view: 'serie', reg, col, from, to, test_div: testDivisorParam(reg) });
+      if (col === 'dec' && res && res.enum) info.enum = res.enum;
       let pts = Array.isArray(res) ? res : (res && res.pts) || [];
       // Only an automatic positional decoding may fall back to a raw column.
       // An explicit per-register dec choice stays dec, even when it has no points.
       if (!pts.length && col === 'dec' && !huntOverride(reg) && !(res && res.text)) {
         col = info.fmt || 'uch';
         info.col = col;
-        res = await api({ view: 'serie', reg, col, from, to });
+        info.enum = null;
+        res = await api({ view: 'serie', reg, col, from, to, test_div: testDivisorParam(reg) });
         pts = Array.isArray(res) ? res : (res && res.pts) || [];
       }
       huntData[reg] = pts.filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
@@ -2018,6 +2164,9 @@ async function huntPollOnce(regs, once = false) {
             const d = (r && r.generic) || {};
             y = parseFloat(d[col]);
           }
+          // Historical points arrive already divided by test_div; only new live
+          // points need the browser-side transform, exactly once.
+          y = divideTestValue(y, reg);
           if (isFinite(y)) {
             const now = new Date();
             huntData[reg].push({ x: now.getTime(), y, ts: tsFmt(now), reg });   // ms number: parsing:false expects the raw format, not a Date object
@@ -2303,14 +2452,25 @@ async function probeReg() {
   }
   el.innerHTML = 'Invalid register/command: 2 or 4 hex digits (00, 63a2) or a full hex command (3c 20 00 02 62 26).';
 }
-// Y axis options: keep integer-only ticks when all values are integers,
-// and replace numbers by their enum labels when a map is available
+// Y axis options: keep integer precision when all values are integers.
+// Enum axes use exactly the values present in the data, labelled when known.
 function yOpts(data, emap) {
   const ticks = {};
+  const values = [...new Set(data.map(p => Number(p.y)).filter(v => isFinite(v)))]
+    .sort((a, b) => a - b);
   if (data.length && data.every(p => Number.isInteger(p.y))) ticks.precision = 0;
   if (emap && Object.keys(emap).length) {
-    ticks.stepSize = 1;
     ticks.callback = v => (emap[String(v)] !== undefined ? emap[String(v)] : v);
+    if (values.length) {
+      ticks.autoSkip = false;
+      return {
+        beginAtZero: false,
+        ticks,
+        afterBuildTicks: axis => {
+          axis.ticks = values.map(value => ({ value }));
+        }
+      };
+    }
   }
   return { beginAtZero: false, ticks };
 }
@@ -2324,6 +2484,39 @@ function yOpts(data, emap) {
 const zoomCharts = new WeakMap();   // canvas -> current chart
 // Apply a zoom around a relative horizontal position (0 = left, 1 = right).
 // Returns false when the time scale is not ready; callers can then ignore the event.
+function huntTimeSyncIsEnabled() {
+  // The checkbox is the user-visible source of truth. Reading it here also
+  // covers a browser-restored checked state and a rebuilt Hunt chart whose
+  // internal marker or array membership may be stale.
+  if (typeof document !== 'undefined') {
+    const box = document.getElementById('huntSyncGraphs');
+    if (box) return !!box.checked;
+  }
+  return !!huntTimeSyncEnabled;
+}
+function timeSyncActive(c) {
+  if (!c || !huntTimeSyncIsEnabled()) return false;
+  if (c._timeSyncGroup === 'hunt' || huntCharts.includes(c)) return true;
+  // DOM membership is a fallback for a chart rebuilt between event binding
+  // and navigation. Main/Live charts are outside #huntCharts and stay independent.
+  return !!(c.canvas && typeof c.canvas.closest === 'function'
+    && c.canvas.closest('#huntCharts'));
+}
+function setTimeChartRange(c, range) {
+  const x = c && c.options.scales && c.options.scales.x;
+  if (!x || !isFinite(range.min) || !isFinite(range.max) || range.max <= range.min) return;
+  x.min = range.min; x.max = range.max;
+  c.update('none');
+}
+function applyTimeChartRange(c, range) {
+  if (timeSyncActive(c)) {
+    huntTimeSyncRange = { min: range.min, max: range.max };
+    const targets = huntCharts.includes(c) ? huntCharts : [c, ...huntCharts];
+    for (const target of targets) setTimeChartRange(target, range);
+  } else {
+    setTimeChartRange(c, range);
+  }
+}
 function zoomTimeChart(c, factor, ratio) {
   if (!c || !c.scales || !c.scales.x) return false;
   const s = c.scales.x;
@@ -2333,27 +2526,33 @@ function zoomTimeChart(c, factor, ratio) {
   const ns = Math.max(span * factor, 1000);   // never zoom below 1 second
   const r = Math.min(Math.max(Number(ratio) || 0, 0), 1);
   const t = min + span * r;
-  c.options.scales.x.min = t - ns * r;
-  c.options.scales.x.max = t + ns * (1 - r);
-  c.update('none');
+  applyTimeChartRange(c, { min: t - ns * r, max: t + ns * (1 - r) });
   return true;
 }
 function resetTimeZoom(c) {
   if (!c || !c.options.scales || !c.options.scales.x) return;
+  if (timeSyncActive(c)) {
+    huntTimeSyncRange = null;
+    huntChartApplyTimeSync();
+    return;
+  }
   const o = c._zoomOrig || {};
   if (o.min === undefined) delete c.options.scales.x.min; else c.options.scales.x.min = o.min;
   if (o.max === undefined) delete c.options.scales.x.max; else c.options.scales.x.max = o.max;
   c.update('none');
 }
-function attachTimeZoom(ch) {
+function attachTimeZoom(ch, syncGroup = '') {
   const x = ch.options.scales && ch.options.scales.x;
   if (!x || x.type !== 'time') return ch;   // categorical charts: no zoom
   const cv = ch.canvas;
+  ch._timeSyncGroup = syncGroup;
   ch._zoomOrig = { min: x.min, max: x.max };   // undefined = automatic range
   zoomCharts.set(cv, ch);
   if (cv._zoomWired) return ch;
   cv._zoomWired = true;
-  cv.title = 'Wheel: zoom in/out around the cursor | drag: pan | double-click: reset zoom | buttons: + / − / reset';
+  cv.title = (syncGroup === 'hunt'
+    ? 'Sync graphes: navigation applied to every Hunt chart when enabled | ' : '')
+    + 'Wheel: zoom in/out around the cursor | drag: pan | double-click: reset zoom | buttons: + / − / reset';
   const cur = () => zoomCharts.get(cv);
   cv.addEventListener('wheel', ev => {
     const c = cur();
@@ -2374,7 +2573,9 @@ function attachTimeZoom(ch) {
   cv.addEventListener('mousedown', ev => {
     const c = cur();
     if (!c || !c.scales.x || ev.button !== 0) return;
-    drag = { x: ev.clientX, min: c.scales.x.min, max: c.scales.x.max, moved: false };
+    const min = Number(c.scales.x.min), max = Number(c.scales.x.max);
+    if (!isFinite(min) || !isFinite(max) || max <= min) return;
+    drag = { x: ev.clientX, min, max, moved: false };
     cv.style.cursor = 'grabbing';
     ev.preventDefault();
   });
@@ -2385,9 +2586,7 @@ function attachTimeZoom(ch) {
     const s = c.scales.x;
     const w = (s.right - s.left) || 1;
     const dt = (ev.clientX - drag.x) * (drag.max - drag.min) / w;
-    c.options.scales.x.min = drag.min - dt;
-    c.options.scales.x.max = drag.max - dt;
-    c.update('none');
+    applyTimeChartRange(c, { min: drag.min - dt, max: drag.max - dt });
   });
   window.addEventListener('mouseup', () => {
     if (drag) { cv._suppressClick = drag.moved; drag = null; cv.style.cursor = ''; }
@@ -2495,12 +2694,13 @@ async function plotOne(reg, quiet, forceDec, forcedCol, period) {
   else if (meta.fmt) col = meta.fmt;
   else col = fmtCol('auto', meta);
   const colLbl = col === 'dec' ? 'decoded' : col;
+  const divisor = testDivisor(reg);
   const detailEl = document.getElementById('detail');
   const saved = detailEl.innerHTML;
   try {
-    const res = await api({ view: 'serie', reg, col, from, to });
+    const res = await api({ view: 'serie', reg, col, from, to, test_div: testDivisorParam(reg) });
     // decoded series carry an enum map alongside the points
-    const emap = (col === 'dec' && res && res.enum) ? res.enum : null;
+    const emap = (col === 'dec' && divisor === 1 && res && res.enum) ? res.enum : null;
     const pts = Array.isArray(res) ? res : (res && res.pts) || [];
     const data = (pts || []).filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
       .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y), ts: m.ts, reg }))
@@ -2508,8 +2708,9 @@ async function plotOne(reg, quiet, forceDec, forcedCol, period) {
     if (chart) chart.destroy();
     chart = new Chart(document.getElementById('chart'), {
       type: 'line',
-      data: { datasets: [{ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')' + (meta.unit ? ' ' + meta.unit : ''),
-                           data, borderWidth: 1.5, pointRadius: 0, tension: .2 }] },
+      data: { datasets: [{ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')'
+        + (meta.unit ? ' ' + meta.unit : '') + (divisor !== 1 ? ' · test /' + divisor : ''),
+        reg, data, borderWidth: 1.5, pointRadius: 0, tension: .2 }] },
       options: { animation: false, parsing: false,
         onClick: chartPoint,   // click a point -> find the measurement
         plugins: { tooltip: { callbacks: { label: ctx => ttLabel(ctx, emap) } } },
@@ -2543,7 +2744,8 @@ async function detail(reg, keepPage, noChart, reloadCfg) {
     if (reloadCfg) document.getElementById('detail').textContent =
       `⏳ Reloading CSV configuration and recalculating ${reg} from stored replies...`;
     const d = await api({ view: 'detail', reg, limit: DPAGE, offset: dOff * DPAGE,
-                          dfl: dFlts.length ? JSON.stringify(dFlts) : '', reload: reloadCfg ? '1' : '' });
+                          dfl: dFlts.length ? JSON.stringify(dFlts) : '', reload: reloadCfg ? '1' : '',
+                          test_div: testDivisorParam(reg) });
     dCache = { reg, d };
     // Refresh register metadata before plotting so a newly added/changed CSV
     // definition also selects the positional decoded series and its new unit.
@@ -2681,6 +2883,55 @@ async function dCopyTable(id, button) {
   }
 }
 
+function csvDetailControl(d) {
+  if (!d.csv_line) return '';
+  return `<div style="margin:4px 0"><button type="button" id="csvLineBtn" onclick="csvLineToggle()" style="padding:2px 10px" title="Show the exact active CSV source row loaded for this register">📄 Voir la ligne CSV</button>
+    <div id="csvLineBox" hidden style="margin-top:4px"><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;background:#f6f8fa;padding:6px;user-select:text">${escHtml(d.csv_line)}</pre></div></div>`;
+}
+function csvLineToggle() {
+  const box = document.getElementById('csvLineBox');
+  const button = document.getElementById('csvLineBtn');
+  if (!box || !button) return;
+  box.hidden = !box.hidden;
+  button.textContent = box.hidden ? '📄 Voir la ligne CSV' : '📄 Masquer la ligne CSV';
+}
+function rawReplyDetailControl(m) {
+  if (!m || !m.reply) return '';
+  return `<div style="margin:6px 0;padding:6px;border:1px solid #d8e0e8;background:#f6f8fa">
+    <b>Reply brute complète (dernière mesure affichée)</b> <span style="color:#666">${escHtml(m.timestamp || '')}</span>
+    <pre id="dRawReply" style="margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text">${escHtml(m.reply)}</pre>
+  </div>`;
+}
+function testDivisorControl(reg, compact = false) {
+  const value = testDivisor(reg);
+  const className = compact ? 'huntTestDiv' : 'dTestDiv';
+  return `<span class="testDivControl" title="Diviseur de test supplémentaire, temporaire et sans écriture CSV/base">`
+    + `<label>test / <input type="number" class="${className}" data-reg="${reg}" value="${value}" min="0.000001" step="any" `
+    + `onchange="event.stopPropagation();testDivisorSet('${reg}',this.value)" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()"></label>`
+    + (value === 1 ? '' : `<button type="button" class="testDivReset" onclick="event.stopPropagation();testDivisorSet('${reg}',1)" title="Désactiver le diviseur de test">/1</button>`)
+    + `</span>`;
+}
+async function testDivisorSet(reg, rawValue) {
+  const value = Number(rawValue);
+  if (!isFinite(value) || value <= 0) {
+    document.getElementById('status').textContent = 'ERROR: le diviseur de test doit être un nombre strictement positif.';
+    if (dCache && dCache.reg === reg) renderDetail();
+    if (view === 'hunt') renderRegs();
+    return;
+  }
+  if (value === 1) delete testDivisors[reg]; else testDivisors[reg] = value;
+  try {
+    if (dCache && dCache.reg === reg) {
+      dOff = 0;
+      await detail(reg, true, true);
+    }
+    if (view === 'hunt' && huntList.includes(reg)) await huntChartReload(reg);
+    if (dCache && dCache.reg === reg) await plotOne(reg, true);
+    if (view === 'hunt') renderRegs();
+  } catch (e) {
+    document.getElementById('status').textContent = 'ERROR: ' + e.message;
+  }
+}
 function decodeDetailControl(reg, d) {
   if (d.has_csv_definition) {
     return '<span style="color:#666">Définition CSV active : le décodage IGN:1 générique ne s’applique pas.</span>';
@@ -2701,7 +2952,7 @@ function renderDetail() {
   if (!ms.length) {
     document.getElementById('detail').innerHTML =
       `<b>Register ${reg}</b> — no measurement` + (dFlts.length ? ' matches the current filters.' : ' found.') +
-      `<br>${decodeDetailControl(reg, d)}<br>${huntAddButton(reg, 'Add to Hunt', 'status')}`;
+      `<br>${decodeDetailControl(reg, d)} ${testDivisorControl(reg)}<br>${huntAddButton(reg, 'Add to Hunt', 'status')}${csvDetailControl(d)}`;
     dRenderChips();
     return;
   }
@@ -2718,8 +2969,10 @@ function renderDetail() {
       <button onclick="plotOne('${reg}')" style="padding:2px 10px" title="plot this register on the chart">📈 Plot</button>
       <button onclick="dToggleFilterForm()" title="Excel-like value filter on the history columns">🔍 Filter</button>
       <span id="busResult" style="font-family:Consolas">${d.reloaded ? '<span style="color:#18794e">✓ CSV reloaded; values recalculated from stored replies (database unchanged).</span>' : ''}</span><br>
-      ${decodeDetailControl(reg, d)}
-      <span id="dCopyStatus" style="font-family:Consolas; margin-left:8px"></span><br>`;
+      ${decodeDetailControl(reg, d)} ${testDivisorControl(reg)}
+      <span id="dCopyStatus" style="font-family:Consolas; margin-left:8px"></span><br>
+      ${csvDetailControl(d)}
+      ${rawReplyDetailControl(last)}`;
     // value filter form + active filter chips (same operators as the main view)
     html += `<span id="dFilterForm" style="display:${dFltOpen ? 'inline' : 'none'}">
       <select id="dNfCol">
@@ -2795,6 +3048,7 @@ async function plotSel() {
   if (!sel.size) { document.getElementById('detail').innerHTML = 'Select registers first (double-click a row).'; return; }
   const datasets = [];
   const enumMerge = {};   // union of the selected registers' enum maps
+  let enumTest = false;
   try {
     for (const [reg, info] of sel) {
       const meta = (rows.find(r => r.register === reg)) || {};
@@ -2807,27 +3061,32 @@ async function plotSel() {
       else if (info && info.fmt && info.fmt !== 'auto') col = info.fmt;
       else col = fmtCol('auto', meta);
       const colLbl = col === 'dec' ? 'decoded' : col;
-      const res = await api({ view: 'serie', reg, col, from, to });
+      const divisor = testDivisor(reg);
+      if (divisor !== 1) enumTest = true;
+      const res = await api({ view: 'serie', reg, col, from, to, test_div: testDivisorParam(reg) });
       // decoded series carry an enum map alongside the points
-      if (col === 'dec' && res && res.enum) Object.assign(enumMerge, res.enum);
+      if (col === 'dec' && divisor === 1 && res && res.enum) Object.assign(enumMerge, res.enum);
       const pts = Array.isArray(res) ? res : (res && res.pts) || [];
       const data = (pts || []).filter(m => m.y !== null && m.y !== '' && m.y !== undefined)
         .map(m => ({ x: Date.parse(m.ts.slice(0,19).replace(' ','T')), y: parseFloat(m.y), ts: m.ts, reg }))
         .filter(p => isFinite(p.x) && isFinite(p.y));
       const unit = meta.unit ? ' ' + meta.unit : '';
-      if (data.length) datasets.push({ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '') + ' (' + colLbl + ')' + unit, data, borderWidth: 1.5, pointRadius: 0, tension: .2 });
+      if (data.length) datasets.push({ label: reg + (meta.csv_id ? ' ' + meta.csv_id.split(' · ')[0] : '')
+        + ' (' + colLbl + ')' + unit + (divisor !== 1 ? ' · test /' + divisor : ''),
+        reg, data, borderWidth: 1.5, pointRadius: 0, tension: .2 });
     }
   } catch (e) { document.getElementById('detail').textContent = 'ERROR: ' + e.message; return; }
+  const chartEnum = enumTest ? null : enumMerge;
   if (chart) chart.destroy();
   chart = new Chart(document.getElementById('chart'), {
     type: 'line',
     data: { datasets },
     options: { animation: false, parsing: false,
       onClick: chartPoint,   // click a point -> find the measurement
-      plugins: { tooltip: { callbacks: { label: ctx => ttLabel(ctx, enumMerge) } } },
+      plugins: { tooltip: { callbacks: { label: ctx => ttLabel(ctx, chartEnum) } } },
       scales: {
       x: xOpts(),
-      y: yOpts(datasets.flatMap(d => d.data), enumMerge)
+      y: yOpts(datasets.flatMap(d => d.data), chartEnum)
     }}
   });
   attachTimeZoom(chart);

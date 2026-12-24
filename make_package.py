@@ -26,7 +26,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 ROOT_FILES = ("dump_registres.py", "viewer.py", "test_decode.py", "test_datatypes.py",
               "test_decodeprefs.py", "test_huntadv.py",
               "test_dumpsessions.py", "test_viewer_compat.py", "test_reimport_sessions.py",
-              "test_dumpcompare.py", "test_huntadd.py", "reimport_sessions.py", "correlate_unknowns.py",
+              "test_dumpcompare.py", "test_huntadd.py", "test_hunt_time_sync.js",
+              "reimport_sessions.py", "correlate_unknowns.py",
               "clean_errors.py", "mqtt-hassio.cfg",
               "ebusd.conf.example.yaml", "README.md", "CHANGELOG.md")
 ROOT_GLOBS = ("*.bat", "*.sh")

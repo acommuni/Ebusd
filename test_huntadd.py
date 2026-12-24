@@ -2,12 +2,15 @@
 """Synthetic tests for adding one register to Hunt from every viewer view.
 
 API tests always use a temporary SQLite database. They never contact ebusd or
-open the real measurement database. Source tests only inspect viewer files.
+open the real measurement database. Source tests inspect viewer files and use
+fake charts for behavioral checks, without a browser or ebusd.
 """
 
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -128,6 +131,112 @@ class HuntAddSourceTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.html)
         self.assertNotIn('<span id="huntChips"></span><br>', self.html)
+
+    def test_hunt_charts_keep_and_use_enum_maps(self):
+        markers = (
+            "col: prev.col || '', enum: prev.enum || null",
+            "info.enum = null;",
+            "if (col === 'dec' && res && res.enum) info.enum = res.enum;",
+            "function huntSharedEnum(regs)",
+            "const emap = huntSharedEnum(g.regs);",
+            "label: ctx => ttLabel(ctx, testDivisor(ctx.dataset.reg) === 1 ? (huntInfo[ctx.dataset.reg] || {}).enum : null)",
+            "y: yOpts(g.regs.flatMap(r => huntData[r] || []), emap)",
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.html)
+        self.assertEqual(self.html.count("enum: prev.enum || null"), 2)
+
+    def test_enum_y_axis_uses_only_present_values(self):
+        markers = (
+            "const values = [...new Set(data.map(p => Number(p.y)).filter(v => isFinite(v)))]",
+            ".sort((a, b) => a - b);",
+            "ticks.autoSkip = false;",
+            "afterBuildTicks: axis => {",
+            "axis.ticks = values.map(value => ({ value }));",
+            "ticks.callback = v => (emap[String(v)] !== undefined ? emap[String(v)] : v);",
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.html)
+        self.assertNotIn("ticks.stepSize = 1;", self.html)
+
+    def test_hunt_test_divisor_is_visible_and_not_cumulative(self):
+        markers = (
+            "const test = testDivisor(reg);",
+            "const key = JSON.stringify([unit, col, scale.key, test]);",
+            "(g.test !== 1 ? ' · test /' + g.test : '')",
+            "testDivisorControl(reg, true)",
+            'title="remove from the hunt list">✕</a>${testDivisorControl(r, true)}</span>',
+            ".chip { display: inline-flex; align-items: center;",
+            ".chip .testDivControl { margin-left: 5px; }",
+            ".chip .testDivControl input { width: 52px; }",
+            "huntRenderChips(); // keep the visible chip divisors synchronized with the table",
+            "y = divideTestValue(y, reg);",
+            "test_div: testDivisorParam(reg)",
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.html)
+
+    def test_hunt_chart_time_sync_covers_every_navigation(self):
+        markers = (
+            'id="huntSyncGraphs" onchange="huntTimeSyncToggle(this.checked)"',
+            "let huntTimeSyncEnabled = localStorage.getItem('huntTimeSync') !== '0'",
+            "attachTimeZoom(ch, 'hunt')",
+            "function huntChartApplyTimeSync()",
+            "if (!huntTimeSyncIsEnabled() || !huntCharts.length) return;",
+            "const range = huntTimeSyncRange || huntFullTimeRange()",
+            "function huntTimeSyncIsEnabled()",
+            "function applyTimeChartRange(c, range)",
+            "const targets = huntCharts.includes(c) ? huntCharts : [c, ...huntCharts];",
+            "for (const target of targets) setTimeChartRange(target, range)",
+            "c.canvas.closest('#huntCharts')",
+            "applyTimeChartRange(c, { min: t - ns * r, max: t + ns * (1 - r) })",
+            "applyTimeChartRange(c, { min: drag.min - dt, max: drag.max - dt })",
+            "huntTimeSyncRange = null;\n    huntChartApplyTimeSync()",
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.html)
+
+    def test_hunt_chart_areas_align_numeric_and_enum_y_axes(self):
+        markers = (
+            "let huntYAxisWidth = 0;",
+            "y.afterFit = huntYAxisFit;",
+            "function huntYAxisFit(scale)",
+            "if (huntYAxisWidth > 0) scale.width = huntYAxisWidth;",
+            "function huntAlignChartAreas()",
+            "huntYAxisWidth = 0;\n  for (const c of huntCharts) c.update('none');",
+            "huntYAxisWidth = width;",
+            "huntAlignChartAreas();   // visual alignment also applies when sync is disabled",
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.html)
+        self.assertEqual(self.html.count("y.afterFit = huntYAxisFit;"), 1)
+
+    def test_hunt_time_sync_behavior_with_fake_charts(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is not available for the behavioral viewer test")
+        result = subprocess.run(
+            [node, os.path.join(BASE, "test_hunt_time_sync.js")],
+            capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class ReleaseNotesSourceTests(unittest.TestCase):
+
+    def test_published_111_starts_with_tools_and_new_work_is_unreleased(self):
+        with open(os.path.join(BASE, "CHANGELOG.md"), encoding="utf-8") as f:
+            text = f.read()
+        heading = "## v1.1 (2026-12-24)"
+        self.assertIn("## Unreleased", text.split(heading, 1)[0])
+        published = text.split(heading, 1)[1].lstrip()
+        self.assertTrue(published.startswith(
+            "- Added **🧰 Outils**, a read-only builtin data-type converter. It accepts complete"))
+        self.assertNotIn("Hunt **Sync graphes** is now enabled by default", published)
 
 
 if __name__ == "__main__":

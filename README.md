@@ -199,7 +199,7 @@ files only: `python test_reimport_sessions.py`.
 | `python test_dumpsessions.py` | Dump/unit-session migration, totals, measurement links, API lifecycle, inactivity timeout and type tests on temporary SQLite databases with mocked bus reads only |
 | `test_dumpcompare.bat` / `test_dumpcompare.sh` | Cycle-granularity, all-dump-type comparison tests on synthetic temporary SQLite databases: same-session cycles, legacy fallback, stable/changed/missing/multiple/text values, filters, pagination and read-only enforcement |
 | `test_huntadd.bat` / `test_huntadd.sh` | Single-register Hunt-add API tests on temporary SQLite and source checks for every viewer action; no bus or real data access |
-| `test_viewer_compat.bat` / `test_viewer_compat.sh` | Short-ID, textual-field and viewer API tests on temporary CSV/SQLite files with a mocked socket; no bus or real data access |
+| `test_viewer_compat.bat` / `test_viewer_compat.sh` | Short-ID, textual-field, temporary-divisor and viewer API tests on temporary CSV/SQLite files with mocked sockets; pure conversion divisor tests use synthetic replies only, with no bus or real data access |
 
 ## Command-line parameters (`dump_registres.py`)
 
@@ -316,17 +316,29 @@ not replace them. The type is empty when no CSV definition is known.
 **Detail** (single click on a row): the register's view. **🎯 Add to Hunt** adds
 this register without leaving the detail panel. All CSV definitions with
 multi-field decoding of complex telegrams (e.g. `6475`), per-field values, units,
-then the history with its own filters. **🧰 Ouvrir ce reply dans Outils** sends the
-latest raw reply to the central conversion table. The history completes
-missing generic conversions from each raw `reply` in read-only mode, including
-`SIN BE` and `SIN BE/10`; empty `UIN3` columns are hidden in this view but retained
+then the history with its own filters. A wrapped **Reply brute complète** block
+above the history shows every byte of the latest displayed raw reply, even when
+the wide multi-value history table needs horizontal scrolling. **🧰 Ouvrir ce reply
+dans Outils** sends the latest raw reply to the central conversion table. The
+**test / …** control in Detail, in each Hunt list chip and in each Hunt format cell
+applies an additional, temporary divisor to numeric decoded values, including generic columns for unknown
+registers such as `6013`. For example, `60` tests a further division by 60 after
+the current CSV/generic decoding. Text, enum labels, units, `reply`, timestamps,
+`nn` and `ign` are preserved. The setting lasts only for the current page, is sent
+as request-scoped `test_div`, and never writes the CSV or SQLite; `/1` or a page
+reload disables it. Detail filters and historical/main/Hunt series use the same
+test value, while new Hunt live points are divided once in the browser. The
+history completes missing generic conversions from each raw `reply` in read-only
+mode, including `SIN BE` and `SIN BE/10`; empty `UIN3` columns are hidden in this view but retained
 in the database and other views. The field and history tables have **📋 Copier les champs** /
 **📋 Copier la page** buttons. They copy the visible rows as tab-separated values (TSV)
 with headers, ready to paste into Excel, LibreOffice or Google Sheets; the history button
 exports the current page, including sub-values. After editing the CSV configuration,
 **🔄 Recalculate** reloads the CSV/templates and decodes the stored
 `reply` values again, then refreshes the table and chart; it does not rewrite the
-database. **💾 Recalculate & save** additionally updates the historical decoded
+database. **📄 Voir la ligne CSV** displays the exact active source row loaded for
+the register, even when it has no measurement; this is the row returned as
+`csv_line` by the detail API. **💾 Recalculate & save** additionally updates the historical decoded
 columns and `csv_id`/`enum` after confirmation. It writes a CSV backup of every
 changed row in `data/backup/` first, updates rows by `rowid` in one transaction,
 and preserves `register`, `timestamp`, `reply` and `erreur`. From any chart,
@@ -336,7 +348,14 @@ clicking a line/point opens this view for the matching register.
 🔴 Live polls a single register through ebusd, from 0.5 s to 60 s.
 On every time chart (main chart, live, hunt groups): **mouse wheel zooms in/out
 around the cursor**, **drag pans** the time window, **double-click resets** the
-full range (hover the chart for the reminder tooltip).
+full range (hover the chart for the reminder tooltip). In Hunt, **Sync graphes**
+gives every group the same time range: wheel, drag, +/− buttons and reset on one
+chart apply to all. Enabling it uses the union of the automatic ranges. After a
+manual zoom or pan, polling keeps that shared window; reset returns to the full
+shared range. Every Hunt plot area also uses the widest natural Y-axis width in
+the group, so numeric and enum scales start at the same horizontal pixel without
+truncating labels. Sync is enabled by default when no preference has been saved;
+an explicit opt-out and later changes are saved in the browser.
 
 **🎯 Hunt**: the working list for register *validation*: the registers you want
 to observe together during a specific event (heating cycle, DHW draw, night
@@ -374,8 +393,12 @@ setback...).
 - **Grouped charts, bottom-left**: hunted registers are split into several
   stacked charts by **unit** (°C, kW, %...) and **value scale** (states < 2,
   < 20, < 200, < 2000), so registers with wildly different ranges never share a
-  y axis. Groups rebuild automatically when a register changes scale. Clicking
-  a line opens the register's detail view. "↻ Chart" reloads the history.
+  y axis. Groups rebuild automatically when a register changes scale or test
+  divisor, and active tests are labelled `test /…` in the chart title and legend. On an enum
+  y axis, only values actually present in the data get a tick, labelled with the
+  enum text or the raw number when unknown; all ticks are shown. A shared Hunt
+  axis uses labels only when every grouped register has the same enum map.
+  Clicking a line opens the register's detail view. "↻ Chart" reloads the history.
 - **Scrollable Hunt list**: the left table and the register chips have bounded,
   vertically scrollable areas. Long lists no longer push the filter and polling
   controls out of view.
@@ -516,6 +539,15 @@ vector) and converts it immediately. A reply can also be sent here from Detail.
 The **john30 strict** convention displays replacement values as `-` and rejects
 invalid values; **Projet (historique)** preserves the viewer's raw replacements and
 permissive BCD behavior for comparison with existing CSV decoding.
+The Outils-specific **test / …** control applies one additional, temporary divisor
+after the builtin conversion to every numeric result, including bit fields. For
+example, `03005802` with offset 1 gives `UIN = 600`; entering `60` displays `10`
+while **Valeur brute (sans test)** remains `600`. Raw values, offsets, sizes,
+text (including numeric-looking HEX), dates/times, weekday labels, strict
+replacements, errors and official examples stay unchanged. This setting is
+independent of the per-register Detail/Hunt divisors, lasts only in page memory,
+and is sent as request-scoped `test_div` to `view=convert`; `/1` or a page reload
+restores the normal results without cumulative division or any CSV/SQLite write.
 
 Conversions are centralized in `ebusd_lib/datatypes.py`, a pure-stdlib registry
 inspired by `DataTypeList` and `NumberDataType`. Fixed-length positional CSV value
@@ -619,6 +651,13 @@ address. `NN` is the ID length in bytes: `01` for a short ID such as `00`
 ebusd answers with the raw telegram, which the server decodes with the CSV
 definitions (and stores all format variants).
 
+When several active CSV definitions share a register, an exact `r` definition
+takes priority over earlier or later `b`, `w` and other definitions, including
+its fields, display format and source line shown in Detail, plus its fallback
+name when that row defines one. The
+first `r` wins if several exact `r` rows exist. Numbered variants `r1`...`r9`
+and registers without an exact `r` keep the historical first-row order.
+
 Positional CSV decoding uses the central builtin registry for fixed-length
 numeric, BCD/HCD, bit, string and date/time fields, including `HEX:n`,
 `HTM`/`VTM`, `HDA`/`HDA:3`, `TTM`, `STR:n` and `NTS:n`. NN extraction, IGN/bit
@@ -626,7 +665,7 @@ alignment, CSV dividers and enums stay in the positional decoder. A textual fiel
 can be the main displayed value in Registers, Measurements, Detail and Live. It
 remains text and is not plotted as a numeric series.
 A non-bit field after a bit field, including `IGN`, starts at the next byte.
-For a register whose first active definition is broadcast (`b`) and which has no
+For a register whose selected active definition is broadcast (`b`) and which has no
 read definition (`r`, `r1`...`r9`), the main fixed-width numeric field can use a
 narrow right-aligned fallback. It applies only at offset zero when the complete
 `NN + payload` reply contains exactly one byte more than that field. For example,
