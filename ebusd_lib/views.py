@@ -9,8 +9,9 @@ import re
 import sqlite3
 import time
 
-from . import csvconfig, config, dbstore, ebusd, huntadv, valuesearch
-from .decoding import (decode_telegram, enum_str, fmt_display, fmt_label,
+from . import (csvconfig, config, datatypes, dbstore, decodeprefs, dumpcompare,
+               dumpsessions, ebusd, huntadv, unitreads, valuesearch)
+from .decoding import (decode_dump, decode_telegram, enum_str, fmt_display, fmt_label,
                       num_from_reply, raw_mismatch_value, reply_kind, val_from_reply)
 from .filters import (DETAIL_FCOLS, FILT_OPS, FMT_OK, build_where, dflt_match)
 from .logutil import log
@@ -18,25 +19,96 @@ from .paths import DB
 
 
 def _read_values(reg, resp):
-    """Main CSV value for live/read responses, without writing history."""
-    cfg = csvconfig.CFG_FMT.get(reg)
-    return {
-        "value": val_from_reply(reg, resp),
-        "num": num_from_reply(reg, resp),
-        "configured": cfg is not None,
-        "text": bool(cfg and cfg.get("col") == "dec"),
-    }
+    """Compatibility wrapper for the shared live/read value decoder."""
+    return unitreads.read_values(reg, resp)
+
+
+def _shift_generic_row(reg, row):
+    """Apply the display-only IGN:1 option to columns already in a row."""
+    if not decodeprefs.ignore_first_byte(reg):
+        return False
+    decoded = decode_dump(row.get("reply"), ignore_first=True)
+    for col, value in decoded.items():
+        if col in row:
+            row[col] = value
+    row["ignore_first"] = True
+    return True
+
+
+def _measurement_tracking_sql():
+    """Return optional session/cycle columns without migrating a legacy DB."""
+    con = dbstore.connect()
+    try:
+        measure_cols = {r[1] for r in con.execute("PRAGMA table_info(mesures)")}
+        tables = {r[0] for r in con.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        con.close()
+    session = "m.dump_session_id" if "dump_session_id" in measure_cols else "NULL"
+    cycle = "m.dump_cycle_id" if "dump_cycle_id" in measure_cols else "NULL"
+    number = "dc.cycle_number" if cycle != "NULL" and "dump_cycles" in tables else "NULL"
+    join = (" LEFT JOIN dump_cycles dc ON dc.id = m.dump_cycle_id"
+            if number != "NULL" else "")
+    columns = (f", {session} AS dump_session_id, {cycle} AS dump_cycle_id,"
+               f" {number} AS cycle_number")
+    return columns, join
 
 
 def dispatch(q):
     """Handles /data: returns the JSON body for the requested view."""
     view = q.get("view", "stats")
+    if view in ("datatypes", "convert"):
+        # Pure conversion services: return before preferences, filters or any
+        # SQLite/ebusd access. The contributed TEM_P type depends on master/
+        # slave context and is intentionally not presented as a builtin here.
+        try:
+            if view == "datatypes":
+                payload = {"types": datatypes.catalog(),
+                           "contributed_omitted": ["TEM_P"]}
+            else:
+                payload = datatypes.convert_all(
+                    q.get("hex", ""), mode=q.get("mode", "auto"),
+                    offset=q.get("offset", 0),
+                    convention=q.get("convention", "john30"),
+                    ignore_first=q.get("ignore_first", ""),
+                    length=q.get("length", "default"))
+            out = json.dumps(payload, ensure_ascii=False)
+        except (TypeError, ValueError) as e:
+            out = json.dumps({"error": str(e)}, ensure_ascii=False)
+        return out
+    decodeprefs.refresh()
     w, params = build_where(q)
     t0 = time.time()
     if q.get("reg") or q.get("csv"):
         # trace active filters for diagnosis (console + viewer.log)
         log(f"FILTERS view={view} reg={q.get('reg','')!r} csv={q.get('csv','')!r} -> WHERE {w} {params}")
-    if view == "value_search":
+    if view == "decode_prefs":
+        # Explicit display-preference workflow. Reading this endpoint never
+        # creates the table; only a valid global/override update writes it.
+        reg = (q.get("reg") or "").strip().lower()
+        try:
+            if "global" in q:
+                value = str(q.get("global"))
+                if value not in ("0", "1"):
+                    raise ValueError("Invalid global decoding preference.")
+                decodeprefs.set_global(value == "1")
+            if "ignore" in q:
+                if not config.RX_ID.match(reg):
+                    raise ValueError("Invalid register.")
+                value = str(q.get("ignore")).lower()
+                if value not in ("0", "1", "auto"):
+                    raise ValueError("Invalid register decoding preference.")
+                decodeprefs.set_override(
+                    reg, None if value == "auto" else value == "1")
+            payload = decodeprefs.settings()
+            if reg:
+                if not config.RX_ID.match(reg):
+                    raise ValueError("Invalid register.")
+                payload.update(decodeprefs.register_state(reg))
+            out = json.dumps(payload, ensure_ascii=False)
+        except ValueError as e:
+            out = json.dumps({"error": str(e)}, ensure_ascii=False)
+    elif view == "value_search":
         # Numeric candidate search over stored values only: read-only SQLite,
         # no ebusd access and no measurement/hunt writes.
         out = json.dumps(valuesearch.search(q), ensure_ascii=False)
@@ -156,16 +228,19 @@ def dispatch(q):
         except ValueError:
             limit, offset = 1000, 0
         tot = dbstore.db_json("SELECT COUNT(*) n FROM mesures WHERE " + w, params)
+        tracking_cols, tracking_join = _measurement_tracking_sql()
         rows = dbstore.db_json(
             "SELECT register, timestamp, csv_id, enum, reply, uch, uch_signed, bcd,"
             " uin_le, uin_le_div10, sin_le, sin_le_div10, uin_be, uin_be_div10,"
-            " uin3_le, uin3_le_div10, erreur FROM mesures WHERE " + w +
+            " uin3_le, uin3_le_div10, erreur" + tracking_cols +
+            " FROM mesures m" + tracking_join + " WHERE " + w +
             " ORDER BY timestamp DESC LIMIT ? OFFSET ?", params + [limit, offset])
         # decoded value + unit from each register's CSV definition
         rws = json.loads(rows)
         extra_rows = []
         for r in rws:
             reg = r["register"]
+            _shift_generic_row(reg, r)
             cfg = csvconfig.CFG_FMT.get(reg)
             r["val_dec"] = ""
             r["unit"] = ""
@@ -179,7 +254,7 @@ def dispatch(q):
             # main field: positional decoding (handles leading IGN bytes)
             vp = val_from_reply(reg, r.get("reply"))
             if vp is not None:
-                r["val_dec"] = str(vp)
+                r["val_dec"] = str(int(vp)) if isinstance(vp, float) and vp.is_integer() else str(vp)
             # mismatch: compare only a raw SQL column that unambiguously represents
             # the same unscaled field. IGN/bit offsets and dividers can make the
             # historical raw columns incomparable, which is not a real mismatch.
@@ -199,7 +274,7 @@ def dispatch(q):
                      if f.get("name") and not f["name"].startswith("_")
                      and f.get("typ") and not f["typ"].startswith("IGN")]
             if len(named) > 1 and r.get("reply"):
-                dec = decode_telegram(r["reply"], fields)
+                dec = decode_telegram(r["reply"], fields, reg=reg)
                 for f in dec:
                     if f.get("name") in [nf["name"] for nf in named]:
                         sub = dict(r)
@@ -275,7 +350,8 @@ def dispatch(q):
         kinds = {}
         try:
             for reg, reply in con.execute(
-                    "SELECT register, reply FROM mesures WHERE " + w, params):
+                    "SELECT register, reply FROM mesures WHERE " + w +
+                    " AND (erreur IS NULL OR erreur = '')", params):
                 k = reply_kind(reply)
                 c = kinds.setdefault(reg, [0, 0])
                 if k == "val":
@@ -289,8 +365,16 @@ def dispatch(q):
         try:
             for r in regrows:
                 reg = r["register"]
+                # Old/imported measurements can have no stored csv_id even when
+                # the active CSV configuration knows the register name.
+                r["csv_id"] = r.get("csv_id") or csvconfig.CFG_NAME.get(reg, "")
                 cfg = csvconfig.CFG_FMT.get(reg)
                 r["has_fmt"] = bool(cfg)      # charts: mark registers with a CSV format (col dec)
+                # Metadata for the live-register CSV export. The reply and its
+                # timestamp are filled from the same last valid measurement as
+                # last_val below, so the exported columns stay coherent.
+                r["last_type"] = (cfg.get("typ") or fmt_label(cfg)) if cfg else ""
+                r["last_reply"], r["last_value_ts"] = "", ""
                 r["n_val"], r["n_0100"] = kinds.get(reg, (0, 0))
                 r["dead"] = r["n_val"] == 0 and r["n_0100"] >= config.DEAD_N
                 if r["dead"]:
@@ -298,7 +382,7 @@ def dispatch(q):
                 if cfg:
                     n_fmt += 1
                 last = con.execute(
-                    "SELECT " + ",".join(cols) + ", reply FROM mesures"
+                    "SELECT timestamp, " + ",".join(cols) + ", reply FROM mesures"
                     " WHERE register = ? AND (erreur IS NULL OR erreur = '')"
                     # last row WITH a value: non-empty decoded columns
                     # (normal case) OR a real telegram (old PowerShell
@@ -314,6 +398,11 @@ def dispatch(q):
                     r["sub"] = False
                     out_rows.append(r)
                     continue
+                last = dict(last)
+                ignore_first = _shift_generic_row(reg, last)
+                r["ignore_first"] = ignore_first
+                r["last_reply"] = last["reply"] or ""
+                r["last_value_ts"] = (last["timestamp"] or "")[:19]
                 if cfg and cfg["col"] in cols:
                     use = cfg["col"]
                 else:
@@ -332,7 +421,8 @@ def dispatch(q):
                 if vp is not None:
                     r["last_val"] = str(vp)
                 r["unit"] = (cfg or {}).get("unit", "") or ""
-                r["fmt_used"] = fmt_label(cfg) if cfg else use
+                r["fmt_used"] = (fmt_label(cfg) if cfg else use) + (
+                    " + IGN:1" if ignore_first else "")
                 # Previous different value: the last value that differs
                 # from the current one (shows that the register varies).
                 # Positional decoding: scan the previous replies and decode
@@ -341,15 +431,19 @@ def dispatch(q):
                 r["prev_val"], r["prev_ts"] = "", ""
                 cur = r["last_val"]
                 if cur != "":
-                    if vp is not None:
+                    if vp is not None or ignore_first:
                         scan = con.execute(
                             "SELECT timestamp, reply FROM mesures"
                             " WHERE register = ? AND (erreur IS NULL OR erreur = '')"
                             " AND reply IS NOT NULL AND reply <> ''"
                             " ORDER BY timestamp DESC LIMIT 200", (reg,)).fetchall()
                         for s in scan:
-                            sv = val_from_reply(reg, s["reply"])
-                            if sv is not None and str(sv) != cur:
+                            if vp is not None:
+                                sv = val_from_reply(reg, s["reply"])
+                            else:
+                                sv = decode_dump(
+                                    s["reply"], ignore_first=True).get(use)
+                            if sv not in (None, "") and str(sv) != cur:
                                 r["prev_val"], r["prev_ts"] = str(sv), \
                                     (s["timestamp"] or "")[:19]
                                 break
@@ -373,7 +467,7 @@ def dispatch(q):
                              and not (f.get("name") or "").startswith("_")]
                 nign = len([f for f in fields if (f.get("typ") or "").startswith("IGN")])
                 if len(valfields) > 1 and last["reply"]:
-                    dec = decode_telegram(last["reply"], fields)
+                    dec = decode_telegram(last["reply"], fields, reg=reg)
                     ndec = len([f for f in dec if f.get("value") is not None])
                     # global row: number of decoded fields and ignored fields
                     r["fmt_used"] = (r.get("fmt_used") or "") + \
@@ -409,6 +503,17 @@ def dispatch(q):
     elif view == "csvids":
         out = dbstore.db_json("SELECT DISTINCT csv_id FROM mesures"
                               " WHERE csv_id IS NOT NULL AND csv_id <> '' ORDER BY csv_id")
+    elif view == "dump_sessions":
+        try:
+            limit = min(max(int(q.get("limit", 200)), 1), 500)
+        except (TypeError, ValueError):
+            limit = 200
+        out = json.dumps(dumpsessions.list_sessions(limit), ensure_ascii=False)
+    elif view == "dump_session":
+        out = json.dumps(dumpsessions.get_session(q.get("id", "")), ensure_ascii=False)
+    elif view in ("ha_compare_sessions", "ha_compare"):
+        # Read-only multi-dump value comparison in the advanced-hunt workspace.
+        out = json.dumps(dumpcompare.handle(view, q), ensure_ascii=False)
     elif view.startswith("ha_"):
         # Advanced event-driven hunt: sessions, observations, managed dumps
         # and heuristic correlation. The module never updates mesures.
@@ -430,25 +535,47 @@ def dispatch(q):
         if config.RX_ID.match(reg):
             (dbstore.hunt_add if view == "hunt_add" else dbstore.hunt_remove)(reg)
         out = json.dumps(dbstore.hunt_list())
+    elif view == "dump_unit_start":
+        # One basic-Hunt round = one unitary session and one cycle.
+        try:
+            planned = int(q.get("planned", "0"))
+            interval = int(q.get("interval", "0"))
+            maximum = int(q.get("maximum", "0"))
+        except (TypeError, ValueError):
+            raise ValueError("Invalid unit read options.")
+        if not 0 <= interval <= 86400000 or not 0 <= maximum <= 10080:
+            raise ValueError("Invalid unit read interval or maximum duration.")
+        scope = str(q.get("scope") or "all").strip()
+        if scope not in ("all", "selected"):
+            raise ValueError("Invalid unit read scope.")
+        dump_type = "hunt_once" if q.get("once") == "1" else "hunt_poll"
+        options = f"interval-{interval},max-{maximum},scope-{scope}"
+        out = json.dumps(unitreads.start_unit(dump_type, planned, options),
+                         ensure_ascii=False)
+    elif view == "dump_unit_finish":
+        out = json.dumps(unitreads.finish_unit(
+            q.get("dump_session_id", ""), q.get("dump_cycle_id", "")),
+            ensure_ascii=False)
     elif view == "read":
-        # Immediate register read on the ebusd bus, with field decoding.
-        # record=0 is the live-poll variant: same decoding, no history write.
+        # Immediate register read. record=0 remains untracked live display;
+        # a direct recorded read is a get unit, unless it belongs to a Hunt unit.
         reg = q.get("reg", "")
         if config.RX_ID.match(reg):
-            resp = ebusd.read_reg(reg)
-            values = _read_values(reg, resp)
-            if resp.startswith("ERR"):
-                out = json.dumps({"resp": resp, "fields": [], **values})
+            session_id = str(q.get("dump_session_id", "") or "").strip()
+            cycle_id = str(q.get("dump_cycle_id", "") or "").strip()
+            if q.get("record", "1") == "0":
+                result = unitreads.read_untracked(reg)
+            elif session_id or cycle_id:
+                if not session_id or not cycle_id:
+                    raise ValueError("Both unit session and cycle IDs are required.")
+                result = unitreads.read_linked(reg, session_id, cycle_id)
             else:
-                flds = decode_telegram(resp, csvconfig.CFG_FIELDS.get(reg, []))
-                inserted = (dbstore.insert_measure(reg, resp)
-                            if q.get("record", "1") != "0" else False)
-                out = json.dumps({"resp": resp, "inserted": inserted, **values,
-                                  "fields": [{"name": f["name"], "typ": f["typ"],
-                                              "div": f["div"], "unit": f["unit"],
-                                              "value": f["value"]} for f in flds]},
-                                 ensure_ascii=False)
-            log(f"READ {reg} -> {resp}" + (" (+ history)" if not resp.startswith("ERR") and out and '"inserted": true' in out else ""))
+                result = unitreads.read_get(reg)
+            out = json.dumps(result, ensure_ascii=False)
+            log(f"READ {reg} -> {result.get('resp', '')}"
+                + (" (+ history)" if result.get("inserted") else "")
+                + (f" [unit {result.get('dump_session_id')}]"
+                   if result.get("dump_session_id") else ""))
         else:
             out = json.dumps({"resp": "ERR invalid register", "fields": []})
     elif view == "recalc_save":
@@ -477,9 +604,27 @@ def dispatch(q):
     elif view == "serie":
         reg, col = q.get("reg", ""), q.get("col", "")
         if config.RX_ID.match(reg) and col in FMT_OK:
-            out = dbstore.db_json("SELECT timestamp ts, " + col + " y FROM mesures"
-                                  " WHERE register = ? AND " + w + " ORDER BY timestamp",
-                                  [reg] + params)
+            if decodeprefs.ignore_first_byte(reg):
+                con = sqlite3.connect(DB, timeout=10)
+                con.row_factory = sqlite3.Row
+                try:
+                    rr = con.execute(
+                        "SELECT timestamp ts, reply FROM mesures"
+                        " WHERE register = ? AND " + w + " ORDER BY timestamp",
+                        [reg] + params).fetchall()
+                finally:
+                    con.close()
+                pts = []
+                for row in rr:
+                    value = decode_dump(row["reply"], ignore_first=True).get(col)
+                    if value not in (None, ""):
+                        pts.append({"ts": row["ts"], "y": value})
+                out = json.dumps(pts, ensure_ascii=False)
+            else:
+                out = dbstore.db_json(
+                    "SELECT timestamp ts, " + col + " y FROM mesures"
+                    " WHERE register = ? AND " + w + " ORDER BY timestamp",
+                    [reg] + params)
             npts = len(json.loads(out))
             log(f"TRACE register {reg} column {col}: {npts} points [{params[0]} .. {params[1]}]")
         elif config.RX_ID.match(reg) and col == "dec":
@@ -536,6 +681,8 @@ def view_detail(q, w, params):
         dflts = []
     if not config.RX_ID.match(reg):
         return '{"n":0,"fields":[],"rows":[]}'
+    ignore_first = decodeprefs.ignore_first_byte(reg)
+    pref_state = decodeprefs.register_state(reg)
     nall = json.loads(dbstore.db_json("SELECT COUNT(*) n FROM mesures"
                                       " WHERE register = ?", (reg,)))[0]["n"]
     if dflts:
@@ -560,6 +707,13 @@ def view_detail(q, w, params):
                  if f.get("name") and not f["name"].startswith("_")
                  and f.get("typ") and not f["typ"].startswith("IGN")]) > 1
     for r in rws:
+        # Analysis only: complete missing/old generic conversions from the raw
+        # reply, including derived SIN BE. Never write these values back here.
+        for col, value in decode_dump(
+                r.get("reply"), ignore_first=ignore_first).items():
+            if ignore_first or r.get(col) in (None, ""):
+                r[col] = value
+        r["ignore_first"] = ignore_first
         cfg = csvconfig.CFG_FMT.get(reg)
         r["val_dec"] = ""
         r["unit"] = ""
@@ -571,11 +725,11 @@ def view_detail(q, w, params):
         # main field: positional decoding (handles leading IGN bytes)
         vp = val_from_reply(reg, r.get("reply"))
         if vp is not None:
-            r["val_dec"] = str(vp)
+            r["val_dec"] = str(int(vp)) if isinstance(vp, float) and vp.is_integer() else str(vp)
         # sub-elements: one row per intermediate field of the telegram
         r["_subs"] = []
         if multi and r.get("reply"):
-            for f in decode_telegram(r["reply"], fields):
+            for f in decode_telegram(r["reply"], fields, reg=reg):
                 if (f.get("name") and not f["name"].startswith("_")
                         and not f["typ"].startswith("IGN")):
                     r["_subs"].append({"name": f["name"], "typ": f["typ"],
@@ -596,7 +750,7 @@ def view_detail(q, w, params):
     rr = json.loads(rows)
     if rr:
         lastreply = rr[0].get("reply")
-    decoded = decode_telegram(lastreply, csvconfig.CFG_FIELDS.get(reg, []))
+    decoded = decode_telegram(lastreply, csvconfig.CFG_FIELDS.get(reg, []), reg=reg)
     flds = [{"name": f["name"], "part": f["part"], "typ": f["typ"],
              "div": (f["div"] if f["div"] != int(f["div"]) else int(f["div"])),
              "unit": f["unit"], "col": f["col"], "value": f["value"],
@@ -606,4 +760,8 @@ def view_detail(q, w, params):
             + ',"nall":' + str(nall)
             + ',"reloaded":' + ('true' if q.get("reload") == "1" else 'false')
             + ',"fields":' + json.dumps(flds, ensure_ascii=False)
+            + ',"ignore_first":' + json.dumps(ignore_first)
+            + ',"ignore_override":' + json.dumps(pref_state["override"])
+            + ',"global_ignore_first":' + json.dumps(pref_state["global"])
+            + ',"has_csv_definition":' + json.dumps(pref_state["configured"])
             + ',"rows":' + rows + "}")

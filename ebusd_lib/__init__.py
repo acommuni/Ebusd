@@ -9,6 +9,9 @@ Split of the former monolithic scripts into coherent modules:
 - decoding: multi-format decoding (telegrams, raw columns, reply_kind)
 - ebusd:    ebusd TCP client (live read + frame-safe reply read)
 - dbstore:  SQLite access (db_json, insert_measure, dead registers, startup check)
+- dumpsessions: dump launch/cycle tracking and measurement links
+- unitreads: viewer get/Hunt-round sessions and linked measurement reads
+- huntadv:  advanced event hunt, managed dumps and correlation
 - filters:  WHERE construction + Excel-like filters (SQL and Python sides)
 - reglist:  register list construction for the dump (sweep/CSV/audit/errors)
 - views:    /data JSON views of the viewer

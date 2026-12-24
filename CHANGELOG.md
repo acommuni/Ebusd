@@ -1,7 +1,146 @@
 # Changelog
 
-## Unreleased
+## v1.1 (2026-12-24)
 
+- Added **🧰 Outils**, a read-only builtin data-type converter. It accepts complete
+  `NN + payload` hex or a raw payload plus offset, displays every john30 catalog
+  interpretation with byte range, raw value, errors and an **Exemple** button using
+  official `test_data.cpp` vectors or labelled adaptations. Detail can open its latest
+  reply directly in Outils. The pure `view=datatypes` and `view=convert` endpoints
+  return before SQLite/ebusd access. Strict john30 and historical project conventions
+  are both available. An **Ignorer le 1er octet du payload (IGN:1)** checkbox adds 1
+  to the offset after NN removal, including for `NN=02`; results use a dedicated
+  scrollable pane. Added a global length selector for `STR`, `NTS`, `HEX`, `IGN`
+  and `BCD`, including `*` and the converter extension `BCD:*`. **Ajuster sur
+  Exemple** automatically uses the payload size remaining after offset and IGN:1
+  while keeping IGN enabled. **Masquer les conversions en erreur** filters error
+  rows in the UI without another API call and reports the visible/hidden counts.
+- Centralized fixed-length positional CSV value conversions in the new pure-stdlib
+  `ebusd_lib/datatypes.py` registry, while NN/IGN/bit alignment and CSV dividers remain
+  in the positional decoder. Generic dump columns and advanced-hunt mappings retain
+  their separate conventions. `UIN` remains unsigned little-endian and `UIR` big-endian;
+  `FLT`/`FLR` are signed fixed-point /1000 and `EXP`/`EXR` IEEE754 binary32. Removed the
+  duplicate JavaScript generic/IEEE754 decoders. Added official-vector, replacement,
+  offset, catalog-example and no-database endpoint tests; numeric CSV types without a
+  historical raw column now use positional `dec` decoding, including `UIR` and `SIR`.
+  Corrected two HDA test vectors to use hexadecimal `0x0c` for December.
+- Added a persistent **Ignorer le 1er octet** display option for registers without
+  an active CSV definition. The global Hunt checkbox and per-register Detail
+  exceptions (including **Auto**) recalculate generic values like positional
+  `IGN:1`, so `03013403` gives `UCH = 52` and `UIN_LE = 820`. Tables, Detail,
+  charts and Live/Hunt reads use the option; stored measurements, value search
+  and dump comparisons remain unchanged. Preferences live in the dedicated
+  `decode_preferences` table, created only by an explicit setting change. Added
+  synthetic decoding, persistence, CSV-guard, view and database-preservation tests.
+- Added a guarded right-aligned fallback for the main numeric field of registers
+  defined only by broadcast (`b`), with no `r`/`r1`...`r9` definition. It requires
+  offset zero and a complete reply containing exactly one extra payload byte.
+  For example, broadcast-only `UIN/10` decodes `03013403` as 82 °C. Raw columns,
+  subfields, multi-value telegrams and ordinary left-to-right decoding remain
+  unchanged. Added synthetic loader, signed-value, divider, guard-rail and view
+  regression tests.
+- Corrected the active CSV definition of `6147` / `dhw.dhw_real_temp` to
+  `IGN:1 + UIN/10`. The reply `03016400` now decodes positionally as 100 in
+  little-endian UIN, displayed as 10 °C, instead of reading misaligned bytes or
+  selecting the big-endian interpretation. Added a synthetic CSV/database
+  regression test covering the loader, raw columns and displayed value.
+- Comparison tables now use bounded, column-specific widths. Cycle headers are
+  compacted to two lines, and relation headers show two lines per cycle with the
+  operator between them, reducing excessive horizontal expansion.
+- Pairwise-relation results now show only rows where every relation is true by
+  default. The **Toutes les relations vraies** checkbox can reveal failures and
+  undetermined rows. Filtering runs on the server before pagination, with filtered
+  and unfiltered totals. Added synthetic default, opt-out, pagination and frontend
+  regression tests.
+- Fixed dump comparison cycle statuses: a running or stopped parent session no
+  longer marks earlier completed cycles as incomplete. Only the affected cycle
+  is flagged, while the session remains incomplete. Added a synthetic regression
+  test with a completed first cycle and a running, partial second cycle.
+- Dump comparison now offers an explicit pairwise-relation mode alongside the
+  dynamic table. Users can build up to 32 checks such as `A = B` and `A <> C` from
+  2 to 8 selected cycles. Relations always use the last raw reply per register;
+  the decoding selector is hidden and the saved table format is restored afterwards.
+  Each row reports true, false or undetermined per relation, with both replies and
+  the actual operator. Missing values are undetermined and failures sort first. Added synthetic relation, missing-value, validation and
+  frontend tests.
+- Dump comparison now has a server-side type filter applied before the 500-session
+  limit, preventing newer Hunt polls from hiding older `full` dumps. Selections
+  survive type changes. Running, stopped, error, empty and partially read cycles
+  are labelled as incomplete but remain selectable, with planned/read counts and
+  comparison warnings. Added synthetic filter, empty/running/partial-cycle and
+  frontend regression tests.
+- The Hunt table and Hunt-list register chips now have bounded, vertically
+  scrollable areas. Long lists remain fully reachable without pushing the filter
+  and polling controls out of the fixed-height viewer. Added a viewer source
+  regression test.
+- The Registers view now falls back to the active CSV configuration when a
+  measurement has an empty or NULL `csv_id`. This restores names such as `0011`
+  / `dhw.dhw_withdrawal` on old or imported rows without rewriting the database;
+  non-empty historical names remain authoritative. Added a synthetic regression test.
+- Dump comparison now accepts every dump type at cycle granularity. The selector
+  lists individual cycles, allows several cycles from one session and compares 2
+  to 8 cycles in chronological columns. `cycle_ids` uses `session_ID:cycle_number`
+  keys; legacy session selections expand to their cycles, while sessions without
+  cycle tracking remain comparable as one virtual cycle. Unattributable measurements
+  in multi-cycle sessions are excluded explicitly. Added synthetic multi-type,
+  same-session, legacy fallback, validation and frontend source tests.
+- Measurements now display and filter the full dump session ID and cycle number
+  alongside each linked value. Legacy measurements remain blank, and the read-only
+  view supports old databases without tracking columns. Added linked-measurement
+  and legacy-schema synthetic tests.
+- Added `reimport_sessions.bat`, with read-only dry-run by default and unchanged
+  argument forwarding. Successful reimport matching now relies only on
+  timestamp/register/reply, even when `erreur` or decoded columns differ. The
+  import only adds session/cycle links to existing measurements, never duplicate
+  measurement rows. Added synthetic key, unchanged-data and rerun tests.
+- Multi-dump comparison now exposes and displays groups of identical last values.
+  A majority plus one outlier is stated explicitly, for example `2 valeurs
+  identiques (1) · 1 différente (2, dump 3)`; other changed distributions show
+  their count/value groups. Added synthetic coverage for the `1, 1, 2` case.
+- Running dump sessions left behind by a kill, crash or viewer restart are now
+  reconciled as `stopped` after 3 hours without session, cycle or measurement
+  activity. `dump.session_timeout_hours` configures the delay and `0` disables it.
+  Expiration closes running cycles and compatible linked advanced-hunt runs,
+  preserves every measurement and timestamps the end at last activity plus the
+  timeout. Dumps, comparison and advanced-hunt status refreshes trigger the
+  reconciliation. Explicit stops and observed process exits also close orphaned
+  cycles; abnormal exits preserve the Hunt error but mark the orphaned dump
+  `stopped`. Added synthetic boundary, activity, disable, restart, linked-run,
+  process-exit and comparison tests.
+- A register can now be added individually to the Hunt list from Measurements,
+  Registers, Detail, Live, Stats never-read registers, numeric value search,
+  advanced-hunt candidates and multi-dump comparison. The shared browser action
+  canonicalizes/deduplicates IDs, tracks pending requests, waits for the existing
+  SQLite `hunt_add` API before updating local state and synchronizes every visible
+  button to an already-added state. Added synthetic API/source tests and wrappers.
+- Advanced Hunt can now compare 2 to 8 finished dumps in a Registers-like table
+  with one chronological column per dump. Auto/all/raw decodings, scope/register
+  filters, variations-only mode and pagination help find changed values. Cells show
+  last value, timestamp, read/distinct counts and missing readings; statuses separate
+  between-dump changes, stable values, within-dump variation and partial data.
+  Comparison recalculates current CSV decodings in memory through a read-only SQLite
+  connection, excludes running dumps, never contacts ebusd and never writes measurements.
+  Added `ebusd_lib/dumpcompare.py`, synthetic tests and packaging/documentation.
+- Fixed invalid line continuations in `test_huntadv.py` so the test module compiles.
+- Added `reimport_sessions.py` to reconstruct historical dump sessions/cycles from
+  existing success/error CSV pairs and link matching SQLite measurements without
+  inserting rows or contacting ebusd. A repeated register after a numeric decrease
+  starts a cycle, avoiding false cycles at audit-range transitions. Dry-run is the
+  default; `--apply` requires explicit execution, creates a SQLite backup and uses
+  per-session transactions. Missing/already-linked rows and ambiguous errors block
+  by default, deterministic IDs/options make reruns idempotent, and reconstructed
+  sessions use type `reimport`. Added synthetic tests and packaging/documentation.
+- Connected dump launches and every cycle are now recorded in `dump_sessions` / `dump_cycles`,
+  with type, options, start/end, status, planned/read/error counts and links from
+  new measurements. A direct register Query creates a `get` session; each basic-Hunt
+  round creates `hunt_poll` or `hunt_once`, with source `viewer`, one cycle and linked
+  measurements. Legacy measurements and untracked Live/raw-hex reads keep NULL links.
+  The Dumps viewer screen lists sessions and their cycles; advanced-hunt dumps carry
+  their script date automatically and accept a manually entered dump date.
+- Register detail now completes missing generic conversions from raw replies in
+  read-only mode and adds `SIN BE` / `SIN BE/10` columns and filters. Empty
+  `UIN3` columns are hidden in this view only; database data and other views are
+  unchanged. Added synthetic decoding, filtering and read-only regression tests.
 - Hunt charts now prefer the unscaled `uin_le` series for unknown registers when
   16-bit values exist, instead of a divided variant or a flat UCH/status byte.
   A persistent per-register format selector can override the global/automatic

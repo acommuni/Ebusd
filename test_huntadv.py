@@ -8,9 +8,10 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
-from ebusd_lib import csvconfig, huntadv
+from ebusd_lib import csvconfig, dumpsessions, huntadv
 from ebusd_lib.decoding import decode_dump, decode_telegram
 
 
@@ -23,7 +24,7 @@ class CandidateIdentificationTests(unittest.TestCase):
         patcher = mock.patch.object(huntadv, "DB", self.db_path)
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ("CFG_FMT", "CFG_FIELDS", "CFG_NAME", "CFG_TPL", "CFG_LINES"):
+        for name in ("CFG_FMT", "CFG_FIELDS", "CFG_NAME", "CFG_TPL", "CFG_LINES", "CFG_KINDS"):
             patcher = mock.patch.object(csvconfig, name, {})
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -212,6 +213,185 @@ class CandidateIdentificationTests(unittest.TestCase):
         after = [tuple(r) for r in con.execute("SELECT * FROM mesures ORDER BY rowid")]
         con.close()
         self.assertEqual(after, before)
+
+    def test_script_dump_receives_tracking_arguments(self):
+        created = huntadv.new_session({"name": "synthetic"})
+        session_id = created["session_id"]
+        con = self.connect()
+        con.execute("INSERT INTO hunt (register,added) VALUES ('00','2026-01-01')")
+        con.commit()
+        con.close()
+        proc = mock.Mock()
+        proc.pid = 4321
+        proc.poll.return_value = None
+        with mock.patch.object(huntadv, "BASE", self.tempdir.name), \
+                mock.patch.object(huntadv, "LOGDIR",
+                                  os.path.join(self.tempdir.name, "logs")), \
+                mock.patch.object(huntadv, "log"), \
+                mock.patch.object(huntadv.subprocess, "Popen", return_value=proc) as popen, \
+                mock.patch.dict(huntadv._PROCESSES, {}, clear=True):
+            result = huntadv.start_dump({
+                "confirm": "1", "session_id": session_id,
+                "scope": "hunt", "minutes": 30,
+            })
+            cmd = popen.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--tracking-source") + 1], "advanced-hunt")
+            self.assertEqual(cmd[cmd.index("--hunt-run-id") + 1], str(result["run_id"]))
+            self.assertIn("--hunt", cmd)
+            run = huntadv.dump_status({"session_id": session_id})["runs"][0]
+            self.assertEqual(run["date_source"], "script")
+            self.assertEqual(run["dump_date"], run["started"])
+            self.assertEqual(run["status"], "running")
+            self.assertTrue(run["controllable"])
+
+    def test_stop_dump_also_stops_linked_session_and_cycle(self):
+        created = huntadv.new_session({"name": "synthetic"})
+        proc = mock.Mock()
+        proc.pid = 4322
+        proc.poll.side_effect = [None, 0]
+        proc.wait.return_value = 0
+        with mock.patch.object(huntadv, "BASE", self.tempdir.name), \
+                mock.patch.object(huntadv, "LOGDIR",
+                                  os.path.join(self.tempdir.name, "logs")), \
+                mock.patch.object(huntadv, "log"), \
+                mock.patch.object(huntadv.os, "killpg"), \
+                mock.patch.object(huntadv.subprocess, "Popen", return_value=proc), \
+                mock.patch.dict(huntadv._PROCESSES, {}, clear=True):
+            started = huntadv.start_dump({
+                "confirm": "1", "session_id": created["session_id"],
+                "scope": "live", "minutes": 30,
+            })
+            run_id = started["run_id"]
+            sid = "20260102-030405-000006"
+            con = self.connect()
+            try:
+                dumpsessions.start_session(
+                    con, "alive", datetime(2026, 1, 2, 3, 4, 5), 1,
+                    source="advanced-hunt", hunt_run_id=run_id, session_id=sid)
+                cycle = dumpsessions.start_cycle(
+                    con, sid, 1, datetime(2026, 1, 2, 3, 4, 5), 1)
+            finally:
+                con.close()
+
+            result = huntadv.stop_dump({"confirm": "1", "run_id": run_id})
+
+            self.assertTrue(result["ok"])
+            con = self.connect()
+            try:
+                self.assertEqual(con.execute(
+                    "SELECT status FROM hunt_runs WHERE id=?", (run_id,)).fetchone()[0],
+                    "stopped")
+                self.assertEqual(con.execute(
+                    "SELECT status FROM dump_sessions WHERE id=?", (sid,)).fetchone()[0],
+                    "stopped")
+                self.assertEqual(con.execute(
+                    "SELECT status FROM dump_cycles WHERE id=?", (cycle,)).fetchone()[0],
+                    "stopped")
+            finally:
+                con.close()
+
+    def test_exited_dump_process_closes_linked_session_and_cycle(self):
+        created = huntadv.new_session({"name": "synthetic"})
+        proc = mock.Mock()
+        proc.pid = 4323
+        proc.poll.return_value = 1
+        with mock.patch.object(huntadv, "BASE", self.tempdir.name), \
+                mock.patch.object(huntadv, "LOGDIR",
+                                  os.path.join(self.tempdir.name, "logs")), \
+                mock.patch.object(huntadv, "log"), \
+                mock.patch.object(huntadv.subprocess, "Popen", return_value=proc), \
+                mock.patch.dict(huntadv._PROCESSES, {}, clear=True):
+            started = huntadv.start_dump({
+                "confirm": "1", "session_id": created["session_id"],
+                "scope": "live", "minutes": 30,
+            })
+            run_id = started["run_id"]
+            sid = "20260102-030405-000007"
+            con = self.connect()
+            try:
+                dumpsessions.start_session(
+                    con, "alive", datetime(2026, 1, 2, 3, 4, 5), 1,
+                    source="advanced-hunt", hunt_run_id=run_id, session_id=sid)
+                cycle = dumpsessions.start_cycle(
+                    con, sid, 1, datetime(2026, 1, 2, 3, 4, 5), 1)
+            finally:
+                con.close()
+
+            with mock.patch.object(dumpsessions.config, "SESSION_TIMEOUT_HOURS", 0):
+                runs = huntadv.dump_status({
+                    "session_id": created["session_id"]})["runs"]
+
+            self.assertEqual(runs[0]["status"], "error")
+            self.assertFalse(runs[0]["controllable"])
+            con = self.connect()
+            try:
+                self.assertEqual(con.execute(
+                    "SELECT status FROM dump_sessions WHERE id=?", (sid,)).fetchone()[0],
+                    "stopped")
+                self.assertEqual(con.execute(
+                    "SELECT status FROM dump_cycles WHERE id=?", (cycle,)).fetchone()[0],
+                    "stopped")
+            finally:
+                con.close()
+
+    def test_dump_status_expires_orphaned_run_after_viewer_restart(self):
+        created = huntadv.new_session({"name": "synthetic"})
+        con = self.connect()
+        try:
+            con.execute("""CREATE TABLE mesures (
+                register TEXT,timestamp TEXT,reply TEXT,erreur TEXT,dump_session_id TEXT)""")
+            cur = con.execute(
+                """INSERT INTO hunt_runs
+                   (session_id,owner,scope,minutes,status,started)
+                   VALUES (?,?,'live',30,'running','2026-01-02 03:04:05')""",
+                (created["session_id"], huntadv._OWNER))
+            run_id = cur.lastrowid
+            sid = "20260102-030405-000008"
+            dumpsessions.start_session(
+                con, "alive", datetime(2026, 1, 2, 3, 4, 5), 1,
+                source="advanced-hunt", hunt_run_id=run_id, session_id=sid)
+            cycle = dumpsessions.start_cycle(
+                con, sid, 1, datetime(2026, 1, 2, 3, 4, 5), 1)
+        finally:
+            con.close()
+
+        with mock.patch.object(dumpsessions.config, "SESSION_TIMEOUT_HOURS", 3), \
+                mock.patch.object(dumpsessions, "_now",
+                                  return_value=datetime(2026, 1, 2, 6, 4, 5)), \
+                mock.patch.dict(huntadv._PROCESSES, {}, clear=True):
+            runs = huntadv.dump_status({
+                "session_id": created["session_id"]})["runs"]
+
+        self.assertEqual(runs[0]["status"], "stopped")
+        self.assertFalse(runs[0]["controllable"])
+        con = self.connect()
+        try:
+            self.assertEqual(tuple(con.execute(
+                "SELECT status,ended FROM dump_sessions WHERE id=?", (sid,)).fetchone()),
+                ("stopped", "2026-01-02 06:04:05"))
+            self.assertEqual(con.execute(
+                "SELECT status FROM dump_cycles WHERE id=?", (cycle,)).fetchone()[0],
+                "stopped")
+        finally:
+            con.close()
+
+    def test_manual_dump_date_is_listed_with_its_source(self):
+        created = huntadv.new_session({"name": "synthetic"})
+        session_id = created["session_id"]
+        added = huntadv.add_manual_dump_date({
+            "session_id": session_id, "dump_date": "2026-01-02T03:04:05"})
+        self.assertTrue(added["ok"])
+        self.assertEqual(added["dump_date"], "2026-01-02 03:04:05")
+        runs = huntadv.dump_status({"session_id": session_id})["runs"]
+        self.assertEqual(len(runs), 1)
+        run = runs[0]
+        self.assertEqual(run["scope"], "manual")
+        self.assertEqual(run["status"], "manual")
+        self.assertEqual(run["dump_date"], "2026-01-02 03:04:05")
+        self.assertEqual(run["date_source"], "manual")
+        self.assertFalse(run["controllable"])
+        # Migration remains safe when the advanced-hunt screen is reopened.
+        huntadv.ensure_schema()
 
 
 if __name__ == "__main__":

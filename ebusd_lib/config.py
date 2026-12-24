@@ -6,9 +6,10 @@ Sections handled (same keys as the legacy PowerShell parser):
 - viewer: port
 - csv: file, templates
 - audit: ranges
-- dump: registers, speed, dead_count
+- dump: registers, speed, dead_count, session_timeout_hours
 Loaded once at import; fallback values if the file is missing.
 """
+import math
 import os
 import re
 
@@ -20,6 +21,7 @@ EBSD_PORT = 8888
 VIEWER_PORT = 8787
 DEAD_N = 10          # never a value + N x 0100 => dead/unimplemented (conf: dump.dead_count)
 DUMP_SPEED = 4.2     # initial average reg/s (conf: dump.speed)
+SESSION_TIMEOUT_HOURS = 3.0  # inactivity before a running dump is stopped; 0 disables
 AUDIT_RANGES = None  # conf: audit.ranges -> ["0000-0fff", ...]
 CFG_CSV = None
 CFG_TPLF = None
@@ -148,6 +150,13 @@ if os.path.exists(_conf):
                     elif k == "dead_count":
                         try:
                             DEAD_N = max(1, int(v))
+                        except ValueError:
+                            pass
+                    elif k == "session_timeout_hours":
+                        try:
+                            value = float(v)
+                            if math.isfinite(value) and value >= 0:
+                                SESSION_TIMEOUT_HOURS = value
                         except ValueError:
                             pass
 if not CFG_CSV or not os.path.exists(CFG_CSV):

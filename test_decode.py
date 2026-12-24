@@ -135,13 +135,15 @@ VEC_MULTI = [
      ["on", "off"]),
 ]
 
-# decode_dump: real telegrams validated during the project.
+# decode_dump: real project telegrams plus synthetic regression vectors.
 VEC_DUMP = [
     # (reply, {column: expected})
     ("0301000001", {"nn": "3", "ign": "1", "uch": "1", "bcd": "10000",
                     "uin_le": "0", "uin_le_div10": "0"}),
     ("02b0a7",     {"nn": "2", "ign": "176", "uch": "176"}),   # nibble >9 and nn<3: bcd/uin empty
     ("020100",     {"nn": "2", "uch": "1", "bcd": "100"}),
+    ("0300a6ff",   {"uin_le": "65446", "sin_le": "-90", "uin_be": "42751",
+                    "sin_be": "-22785", "sin_be_div10": "-2278.5"}),
     ("01ff",       {"nn": "1", "ign": "255"}),
     ("02010",      {"nn": ""}),          # odd length -> invalid (historical %4 bug)
     ("",           {"nn": ""}),

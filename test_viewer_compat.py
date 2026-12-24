@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from ebusd_lib import config, csvconfig, dbstore, ebusd, valuesearch, views
+from ebusd_lib import config, csvconfig, dbstore, decodeprefs, ebusd, valuesearch, views
 from ebusd_lib.decoding import (decode_dump, decode_telegram, num_from_reply,
                                 val_from_reply)
 
@@ -22,10 +22,10 @@ SHORT_REPLY = "0d01000102030405060708090a0b"  # target + HEX:12
 LONG_REPLY = "0c000102030405060708090a0b"     # HEX:12 only
 
 
-def csv_row(reg, name, fields):
+def csv_row(reg, name, fields, kind="r"):
     """Builds one synthetic ebusd CSV row with six-column field blocks."""
     cells = [""] * (12 + 6 * len(fields))
-    cells[0], cells[1], cells[2], cells[7] = "r", "boiler", name, reg
+    cells[0], cells[1], cells[2], cells[7] = kind, "boiler", name, reg
     for i, (field_name, typ, div, unit) in enumerate(fields):
         k = 8 + i * 6
         cells[k:k + 5] = [field_name, "s", typ, div, unit]
@@ -63,7 +63,7 @@ class ViewerCompatibilityTests(unittest.TestCase):
         self.csv_path = os.path.join(self.tempdir.name, "registers.csv")
         self.tpl_path = os.path.join(self.tempdir.name, "templates.csv")
 
-        for name in ("CFG_FMT", "CFG_FIELDS", "CFG_NAME", "CFG_TPL", "CFG_LINES"):
+        for name in ("CFG_FMT", "CFG_FIELDS", "CFG_NAME", "CFG_TPL", "CFG_LINES", "CFG_KINDS"):
             patcher = mock.patch.object(csvconfig, name, {})
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -72,6 +72,7 @@ class ViewerCompatibilityTests(unittest.TestCase):
                 (config, "CFG_TPLF", self.tpl_path),
                 (views, "DB", self.db_path),
                 (dbstore, "DB", self.db_path),
+                (decodeprefs, "DB", self.db_path),
                 (valuesearch, "DB", self.db_path)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
@@ -80,6 +81,7 @@ class ViewerCompatibilityTests(unittest.TestCase):
             patcher = mock.patch.object(target, "log", lambda *_args: None)
             patcher.start()
             self.addCleanup(patcher.stop)
+        decodeprefs.refresh()
 
         with open(self.tpl_path, "w", encoding="utf-8") as f:
             f.write("timer_target,UCH,1=zone_1;7=dhw\n")
@@ -138,6 +140,12 @@ class ViewerCompatibilityTests(unittest.TestCase):
         finally:
             con.close()
 
+    def load_config_rows(self, *rows):
+        """Replace only the temporary CSV and reload its synthetic definitions."""
+        with open(self.csv_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(rows) + "\n")
+        self.assertTrue(csvconfig.load_all())
+
     def test_loader_accepts_only_two_or_four_lowercase_hex_digits(self):
         self.assertEqual(set(csvconfig.CFG_NAME), {"00", "0007", "0400"})
         self.assertEqual(csvconfig.CFG_FMT["00"]["name"], "target")
@@ -184,8 +192,9 @@ class ViewerCompatibilityTests(unittest.TestCase):
         cases = [
             ("HTM", "02" "16" "39", "22:57"),
             ("VTM", "02" "39" "16", "22:57"),
-            ("HDA", "04" "08" "12" "07" "1a", "08.12.2026"),
-            ("HDA:3", "03" "08" "12" "1a", "08.12.2026"),
+            # HDA stores hexadecimal bytes: December is 0x0c, not BCD 0x12.
+            ("HDA", "04" "08" "0c" "07" "1a", "08.12.2026"),
+            ("HDA:3", "03" "08" "0c" "1a", "08.12.2026"),
             ("TTM", "01" "89", "22:50"),
         ]
         for typ, reply, expected in cases:
@@ -203,18 +212,26 @@ class ViewerCompatibilityTests(unittest.TestCase):
         regs = json.loads(views.dispatch({"view": "registres"}))
         short = next(r for r in regs if r["register"] == "00" and not r.get("sub"))
         self.assertEqual(short["last_val"], "zone_1")
+        self.assertEqual(short["last_reply"], SHORT_REPLY)
+        self.assertEqual(short["last_value_ts"], "2026-01-01 00:00:00")
+        self.assertEqual(short["last_type"], "timer_target")
         prog = next(r for r in regs if r["register"] == "00" and r.get("sub")
                     and r["csv_id"].endswith("· prog"))
         self.assertEqual(prog["last_val"], HEX_PROGRAM)
         long = next(r for r in regs if r["register"] == "0007" and not r.get("sub"))
         self.assertEqual(long["last_val"], HEX_PROGRAM)
         self.assertEqual(long["fmt_used"], "HEX:12")
+        self.assertEqual(long["last_reply"], LONG_REPLY)
+        self.assertEqual(long["last_type"], "HEX:12")
 
         mesures = json.loads(views.dispatch({"view": "mesures"}))["rows"]
         self.assertEqual(next(r for r in mesures if r["register"] == "0007"
                               and not r.get("sub"))["val_dec"], HEX_PROGRAM)
         self.assertTrue(any(r["register"] == "00" and r.get("sub")
                             and r["val_dec"] == HEX_PROGRAM for r in mesures))
+        self.assertTrue(all(r["dump_session_id"] is None
+                            and r["dump_cycle_id"] is None
+                            and r["cycle_number"] is None for r in mesures))
 
         detail = json.loads(views.dispatch({"view": "detail", "reg": "0007"}))
         self.assertEqual(detail["fields"][0]["value"], HEX_PROGRAM)
@@ -222,6 +239,204 @@ class ViewerCompatibilityTests(unittest.TestCase):
         serie = json.loads(views.dispatch({"view": "serie", "reg": "0007", "col": "dec"}))
         self.assertTrue(serie["text"])
         self.assertEqual(serie["pts"], [])
+
+    def test_registers_fall_back_to_config_csv_id(self):
+        csvconfig.CFG_NAME["0011"] = "dhw.dhw_withdrawal"
+        con = sqlite3.connect(self.db_path)
+        try:
+            con.execute(
+                "INSERT INTO mesures (register,timestamp,reply,csv_id,erreur)"
+                " VALUES (?,?,?,?,?)",
+                ("0011", "2026-01-01 00:00:00", "020100", "", ""))
+            con.commit()
+        finally:
+            con.close()
+        regs = json.loads(views.dispatch({"view": "registres", "reg": "0011"}))
+        row = next(r for r in regs if r["register"] == "0011" and not r.get("sub"))
+        self.assertEqual(row["csv_id"], "dhw.dhw_withdrawal")
+
+    def test_register_export_metadata_uses_last_valid_measurement(self):
+        # A later empty reply or communication error must not replace the last
+        # real value in the live-register export metadata.
+        con = sqlite3.connect(self.db_path)
+        try:
+            con.executemany(
+                "INSERT INTO mesures (register,timestamp,reply,csv_id,erreur)"
+                " VALUES (?,?,?,?,?)",
+                [("00", "2026-01-02 00:00:00", "0100", "boiler.timer_short", ""),
+                 ("00", "2026-01-03 00:00:00", SHORT_REPLY, "boiler.timer_short", "bus"),
+                 ("0008", "2026-01-02 00:00:00", "0100", "boiler.error_only", ""),
+                 ("0008", "2026-01-03 00:00:00", SHORT_REPLY, "boiler.error_only", "bus")])
+            con.commit()
+        finally:
+            con.close()
+
+        regs = json.loads(views.dispatch({"view": "registres"}))
+        short = next(r for r in regs if r["register"] == "00" and not r.get("sub"))
+        self.assertEqual(short["last_value_ts"], "2026-01-01 00:00:00")
+        self.assertEqual(short["last_reply"], SHORT_REPLY)
+        self.assertEqual(short["last_val"], "zone_1")
+        self.assertEqual(short["last_type"], "timer_target")
+        error_only = next(r for r in regs if r["register"] == "0008")
+        self.assertEqual(error_only["n_val"], 0)
+        self.assertEqual(error_only["last_reply"], "")
+
+    def test_detail_completes_generic_conversions_from_reply(self):
+        # Simulate an old row whose generic columns were never populated.
+        con = sqlite3.connect(self.db_path)
+        try:
+            con.execute("INSERT INTO mesures (register,timestamp,reply) VALUES (?,?,?)",
+                        ("4060", "2026-01-01 00:00:00", "0300a6ff"))
+            con.commit()
+        finally:
+            con.close()
+
+        detail = json.loads(views.dispatch({"view": "detail", "reg": "4060"}))
+        row = detail["rows"][0]
+        expected = {
+            "uch": "0", "uch_signed": "0", "uin_le": "65446",
+            "uin_le_div10": "6544.6", "sin_le": "-90", "sin_le_div10": "-9",
+            "uin_be": "42751", "uin_be_div10": "4275.1",
+            "sin_be": "-22785", "sin_be_div10": "-2278.5",
+        }
+        for col, value in expected.items():
+            with self.subTest(col=col):
+                self.assertEqual(row[col], value)
+
+        filtered = json.loads(views.dispatch({
+            "view": "detail", "reg": "4060",
+            "dfl": json.dumps([{"c": "sin_be", "o": "eq", "v": "-22785"}]),
+        }))
+        self.assertEqual(filtered["n"], 1)
+
+        # The analysis view must not persist its derived conversions.
+        con = sqlite3.connect(self.db_path)
+        try:
+            stored = con.execute("SELECT uin_le FROM mesures WHERE register = ?",
+                                 ("4060",)).fetchone()[0]
+        finally:
+            con.close()
+        self.assertIsNone(stored)
+
+    def test_dhw_real_temp_ignores_status_byte_and_uses_uin_little_endian(self):
+        with open(self.csv_path, "a", encoding="utf-8") as f:
+            f.write(csv_row("6147", "dhw_real_temp", [
+                ("", "IGN:1", "", ""), ("", "UIN", "10", "°C"),
+            ]) + "\n")
+        self.assertTrue(csvconfig.load_all())
+        cfg = csvconfig.CFG_FMT["6147"]
+        self.assertEqual((cfg["idx"], cfg["col"], cfg["div"]),
+                         (1, "uin_le", 10.0))
+        self.insert_search_measure(
+            "6147", "2026-01-02 00:00:01", "03016400", "dhw.dhw_real_temp")
+
+        decoded = decode_dump("03016400")
+        self.assertEqual(decoded["uin_le"], "100")
+        self.assertEqual(decoded["uin_be"], "25600")
+        self.assertEqual(val_from_reply("6147", "03016400"), 10.0)
+        self.assertEqual(num_from_reply("6147", "03016400"), 10.0)
+        detail = json.loads(views.dispatch({"view": "detail", "reg": "6147"}))
+        self.assertEqual(float(detail["rows"][0]["val_dec"]), 10.0)
+        self.assertEqual(detail["rows"][0]["uin_le"], "100")
+        self.assertEqual(detail["rows"][0]["uin_be"], "25600")
+        measures = json.loads(views.dispatch({"view": "mesures", "reg": "6147"}))["rows"]
+        self.assertEqual(float(measures[0]["val_dec"]), 10.0)
+        self.assertEqual(measures[0]["fmt_used"], "uin_le/10")
+
+    def test_broadcast_only_main_field_uses_right_aligned_fallback(self):
+        self.load_config_rows(
+            csv_row("6075", "flow_temp", [("temp", "UIN", "10", "°C")], kind="b"),
+            csv_row("6a76", "scaled", [("value", "UIN", "100", "")], kind="b"),
+        )
+        fields = csvconfig.CFG_FIELDS["6075"]
+        left = decode_telegram("03013403", fields)
+        right = decode_telegram("03013403", fields, reg="6075")
+        self.assertEqual(left[0]["value"], 1331.3)
+        self.assertNotIn("right_aligned", left[0])
+        self.assertEqual(right[0]["value"], 82.0)
+        self.assertTrue(right[0]["right_aligned"])
+        self.assertEqual(val_from_reply("6075", "03013403"), 82.0)
+        self.assertEqual(num_from_reply("6075", "03013403"), 82.0)
+        self.assertEqual(val_from_reply("6a76", "03019600"), 1.5)
+
+    def test_broadcast_only_fallback_handles_signed_values(self):
+        self.load_config_rows(csv_row(
+            "7118", "signed", [("value", "SIN", "10", "")], kind="b"))
+        decoded = decode_telegram(
+            "0301ffff", csvconfig.CFG_FIELDS["7118"], reg="7118")
+        self.assertEqual(decoded[0]["value"], -0.1)
+        self.assertEqual(decoded[0]["base_num"], -1)
+        self.assertTrue(decoded[0]["right_aligned"])
+
+    def test_broadcast_only_fallback_requires_no_read_definition(self):
+        row = csv_row("6075", "flow_temp", [("temp", "UIN", "10", "°C")])
+        self.load_config_rows(
+            csv_row("6075", "flow_temp", [("temp", "UIN", "10", "°C")], kind="b"),
+            row,
+        )
+        self.assertEqual(csvconfig.CFG_KINDS["6075"], {"b", "r"})
+        decoded = decode_telegram(
+            "03013403", csvconfig.CFG_FIELDS["6075"], reg="6075")
+        self.assertEqual(decoded[0]["value"], 1331.3)
+        self.assertNotIn("right_aligned", decoded[0])
+
+    def test_broadcast_only_fallback_rejects_offset_and_bad_lengths(self):
+        self.load_config_rows(csv_row("6075", "offset", [
+            ("status", "IGN:1", "", ""), ("temp", "UIN", "10", "°C"),
+        ], kind="b"))
+        offset = decode_telegram(
+            "03013403", csvconfig.CFG_FIELDS["6075"], reg="6075")
+        self.assertEqual(offset[1]["offset"], 1)
+        self.assertNotIn("right_aligned", offset[1])
+
+        self.load_config_rows(csv_row(
+            "6075", "length", [("temp", "UIN", "10", "°C")], kind="b"))
+        for reply in ("04013403", "04013403ff"):
+            with self.subTest(reply=reply):
+                decoded = decode_telegram(
+                    reply, csvconfig.CFG_FIELDS["6075"], reg="6075")
+                self.assertEqual(decoded[0]["value"], 1331.3)
+                self.assertNotIn("right_aligned", decoded[0])
+
+    def test_broadcast_only_fallback_leaves_multi_value_telegrams_unchanged(self):
+        self.load_config_rows(csv_row("6075", "multi", [
+            ("temp", "UIN", "10", "°C"), ("mode", "UCH", "", ""),
+        ], kind="b"))
+        fields = csvconfig.CFG_FIELDS["6075"]
+        plain = decode_telegram("040134032a", fields)
+        decoded = decode_telegram("040134032a", fields, reg="6075")
+        self.assertEqual([f["value"] for f in decoded],
+                         [f["value"] for f in plain])
+        self.assertEqual([f["value"] for f in decoded], [1331.3, 3])
+        self.assertTrue(all("right_aligned" not in f for f in decoded))
+
+    def test_broadcast_only_fallback_updates_views_without_changing_raw_columns(self):
+        self.load_config_rows(csv_row(
+            "6075", "flow_temp", [("temp", "UIN", "10", "°C")], kind="b"))
+        self.insert_search_measure(
+            "6075", "2026-01-02 00:00:01", "03013403", "boiler.flow_temp")
+        measures = json.loads(views.dispatch({"view": "mesures", "reg": "6075"}))["rows"]
+        self.assertEqual(float(measures[0]["val_dec"]), 82.0)
+        self.assertEqual(measures[0]["uin_le"], "820")
+        self.assertEqual(measures[0]["uin_be"], "13315")
+        self.assertEqual(measures[0]["val_mismatch"], "")
+
+        registers = json.loads(views.dispatch({"view": "registres", "reg": "6075"}))
+        self.assertEqual(float(registers[0]["last_val"]), 82.0)
+        detail = json.loads(views.dispatch({"view": "detail", "reg": "6075"}))
+        self.assertEqual(float(detail["rows"][0]["val_dec"]), 82.0)
+        self.assertEqual(float(detail["fields"][0]["value"]), 82.0)
+        self.assertEqual(detail["rows"][0]["uin_le"], "820")
+        self.assertEqual(detail["rows"][0]["uin_be"], "13315")
+
+        con = sqlite3.connect(self.db_path)
+        try:
+            stored = con.execute(
+                "SELECT uin_le, uin_be FROM mesures WHERE register = ?",
+                ("6075",)).fetchone()
+        finally:
+            con.close()
+        self.assertEqual(stored, ("820", "13315"))
 
     def test_mismatch_only_compares_aligned_unscaled_values(self):
         enum = {0: "off", 1: "on"}

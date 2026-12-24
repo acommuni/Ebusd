@@ -6,11 +6,12 @@
 - CFG_NAME[register]:   circuit.name (csv_id, like the dump)
 - CFG_TPL[template]:    (base column, {value: label}, base type)
 - CFG_LINES[register]:  first active source CSV row, kept for exact restitution
+- CFG_KINDS[register]:  all active definition kinds (r, r1...r9, b, w...)
 Loaded by load_all() at viewer/dump startup (nothing is read at import).
 """
 import re
 
-from . import config
+from . import config, datatypes
 from .logutil import log
 
 CFG_FMT = {}
@@ -18,6 +19,7 @@ CFG_FIELDS = {}
 CFG_NAME = {}
 CFG_TPL = {}
 CFG_LINES = {}
+CFG_KINDS = {}
 # Textual ebusd fields are decoded positionally; they have no raw SQL column.
 TEXT_TYPES = {"HEX", "HDA", "HTM", "VTM", "TTM"}
 # ebusd units -> displayable symbol (normalized at parsing, reused everywhere)
@@ -31,6 +33,22 @@ def unit_disp(u):
     """Normalizes an ebusd unit into a readable symbol (pct -> %)."""
     u = (u or "").strip()
     return UNIT_MAP.get(u.lower(), u)
+
+
+def _is_read_kind(kind):
+    return re.fullmatch(r"r[1-9]?", (kind or "").lower()) is not None
+
+
+def right_aligned_fallback_allowed(reg):
+    """Whether reg has a broadcast-first format and no explicit read definition.
+
+    The metadata is intentionally required: manually assembled test formats do
+    not opt in unless their source rows and definition kinds are also supplied.
+    """
+    source_kind = CFG_LINES.get(reg, "").split(",", 1)[0].strip().lower()
+    kinds = CFG_KINDS.get(reg, set())
+    return (source_kind == "b" and bool(kinds)
+            and not any(_is_read_kind(kind) for kind in kinds))
 
 
 def load_templates(target=None):
@@ -66,13 +84,15 @@ def load_templates(target=None):
     return True
 
 
-def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, lines=None):
+def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, lines=None,
+                     kinds=None):
     """Config CSV (register in column 7, fields in blocks of 6 columns)."""
     templates = CFG_TPL if templates is None else templates
     formats = CFG_FMT if formats is None else formats
     fields_by_reg = CFG_FIELDS if field_map is None else field_map
     names = CFG_NAME if names is None else names
     lines = CFG_LINES if lines is None else lines
+    kinds = CFG_KINDS if kinds is None else kinds
     rx_id = config.RX_ID
     rx_typ = re.compile(r"^([A-Z][A-Z0-9]*)(:\d+)?$")
     rx_inline_enum = re.compile(r"^(\d+=[^;=]+)(;\d+=[^;=]+)*;?$")   # 0=off;1=on (inline values)
@@ -86,6 +106,8 @@ def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, l
                 if len(c) <= 8 or not rx_id.match(c[7] or ""):
                     continue
                 reg = c[7]
+                kind = (c[0] or "").strip().lower()
+                kinds.setdefault(reg, set()).add(kind)
                 if reg not in names and len(c) > 2 and (c[1] or c[2]):
                     names[reg] = (c[1] or "") + "." + (c[2] or "")
                 if reg in fields_by_reg:
@@ -128,8 +150,9 @@ def load_cfg_formats(templates=None, formats=None, field_map=None, names=None, l
                             fld["col"] = "sin_le"
                         elif base in ("UCH", "BCD", "SCH", "D1B", "D1C", "PIN"):
                             fld["col"] = type_map.get(base, "uch" if base != "BCD" and base != "PIN" else "bcd")
-                        elif base in TEXT_TYPES:
-                            fld["col"] = "dec"  # positional text value, not a raw SQL column
+                        elif (datatypes.resolve_type(base) is not None
+                              and datatypes.resolve_type(base).family in ("string", "datetime", "number")):
+                            fld["col"] = "dec"  # positional value, not a raw SQL column
                         # IGN = ignored data: no value, never displayed
                     else:
                         # templates (onoff, boiler_status...) possibly separated by ;
@@ -167,16 +190,17 @@ def load_all():
     available to the viewer. Templates are referenced by field types, so both
     files are parsed into temporary dictionaries before any global is replaced.
     """
-    global CFG_FMT, CFG_FIELDS, CFG_NAME, CFG_TPL, CFG_LINES
+    global CFG_FMT, CFG_FIELDS, CFG_NAME, CFG_TPL, CFG_LINES, CFG_KINDS
     templates = {}
     if not load_templates(templates):
         return False
-    formats, field_map, names, lines = {}, {}, {}, {}
-    if not load_cfg_formats(templates, formats, field_map, names, lines):
+    formats, field_map, names, lines, kinds = {}, {}, {}, {}, {}
+    if not load_cfg_formats(templates, formats, field_map, names, lines, kinds):
         return False
     CFG_FMT = formats
     CFG_FIELDS = field_map
     CFG_NAME = names
     CFG_TPL = templates
     CFG_LINES = lines
+    CFG_KINDS = kinds
     return True

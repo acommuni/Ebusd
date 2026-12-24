@@ -23,8 +23,11 @@ from ebusd_lib.version import APP_NAME, VERSION, RELEASE_DATE  # noqa: E402
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 # Root files shipped in the package (code + docs + wrappers + example conf)
-ROOT_FILES = ("dump_registres.py", "viewer.py", "test_decode.py", "test_huntadv.py",
-              "test_viewer_compat.py", "correlate_unknowns.py", "clean_errors.py", "mqtt-hassio.cfg",
+ROOT_FILES = ("dump_registres.py", "viewer.py", "test_decode.py", "test_datatypes.py",
+              "test_decodeprefs.py", "test_huntadv.py",
+              "test_dumpsessions.py", "test_viewer_compat.py", "test_reimport_sessions.py",
+              "test_dumpcompare.py", "test_huntadd.py", "reimport_sessions.py", "correlate_unknowns.py",
+              "clean_errors.py", "mqtt-hassio.cfg",
               "ebusd.conf.example.yaml", "README.md", "CHANGELOG.md")
 ROOT_GLOBS = ("*.bat", "*.sh")
 # Directories shipped entirely (except the excludes below)

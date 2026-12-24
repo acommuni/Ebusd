@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 
-from . import csvconfig
+from . import csvconfig, dumpsessions
 from .decoding import decode_dump, num_from_reply, reply_kind
 from .logutil import log
 from .paths import DB, BACKUPDIR
@@ -121,9 +121,15 @@ def recalculate_register(reg, confirm=False):
         con.close()
 
 
-def insert_measure(reg, reply):
-    """Inserts an ad-hoc read into the history, like the dump (same decoding).
-    Returns True if inserted."""
+def insert_measure(reg, reply, session_id=None, cycle_id=None, con=None):
+    """Inserts one read with optional dump session/cycle links.
+
+    Each successful insert is committed immediately, including when the caller
+    supplies a connection, so a multi-register unit read holds no write lock
+    while waiting for the next ebusd answer. Returns True if inserted.
+    """
+    if (session_id is None) != (cycle_id is None):
+        raise ValueError("Both dump session and cycle IDs are required.")
     d = decode_dump(reply)
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     cfg = csvconfig.CFG_FMT.get(reg)
@@ -144,22 +150,35 @@ def insert_measure(reg, reply):
                 except ValueError:
                     pass
     csv_id = csvconfig.CFG_NAME.get(reg, "")
-    con = sqlite3.connect(DB, timeout=10)
+    own = con is None
+    if own:
+        con = sqlite3.connect(DB, timeout=10)
     try:
+        columns = ("register,timestamp,reply,csv_id,enum,nn,ign,uch,uch_signed,"
+                   "uin_le,uin_le_div10,sin_le,sin_le_div10,uin_be,uin_be_div10,bcd,"
+                   "uin3_le,uin3_le_div10")
+        placeholders = "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?"
+        params = [reg, ts, reply, csv_id, enum, d["nn"], d["ign"], d["uch"],
+                  d["uch_signed"], d["uin_le"], d["uin_le_div10"], d["sin_le"],
+                  d["sin_le_div10"], d["uin_be"], d["uin_be_div10"], d["bcd"],
+                  d["uin3_le"], d["uin3_le_div10"]]
+        if session_id is not None or cycle_id is not None:
+            dumpsessions.ensure_schema(con)
+            columns += ",dump_session_id,dump_cycle_id"
+            placeholders += ",?,?"
+            params += [session_id, cycle_id]
         con.execute(
-            "INSERT INTO mesures (register,timestamp,reply,csv_id,enum,nn,ign,uch,uch_signed,"
-            "uin_le,uin_le_div10,sin_le,sin_le_div10,uin_be,uin_be_div10,bcd,uin3_le,"
-            "uin3_le_div10) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (reg, ts, reply, csv_id, enum, d["nn"], d["ign"], d["uch"], d["uch_signed"],
-             d["uin_le"], d["uin_le_div10"], d["sin_le"], d["sin_le_div10"], d["uin_be"],
-             d["uin_be_div10"], d["bcd"], d["uin3_le"], d["uin3_le_div10"]))
+            "INSERT INTO mesures (" + columns + ") VALUES (" + placeholders + ")",
+            params)
         con.commit()
         return True
     except sqlite3.Error as e:
+        con.rollback()
         log(f"WARNING: insert failed ({e})")
         return False
     finally:
-        con.close()
+        if own:
+            con.close()
 
 
 def dead_registers(con, regs, n):

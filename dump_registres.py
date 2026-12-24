@@ -24,7 +24,7 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta
 
-from ebusd_lib import config, dbstore, ebusd, reglist
+from ebusd_lib import config, dbstore, dumpsessions, ebusd, reglist
 from ebusd_lib.decoding import decode
 from ebusd_lib.paths import BASE, DB, LOGDIR, clean_pycache
 
@@ -37,12 +37,57 @@ def log(msg):
 
 def fmt_dur(sec):
     """Human duration for estimates: '~2.3 min' or '~45 s'."""
+    if sec <= 0:
+        return "~0 s"
     if sec >= 90:
         return f"~{sec / 60:.1f} min"
     return f"~{max(sec, 1):.0f} s"
 
 
+def dump_kind(args):
+    """Primary session type, with combined options preserved separately."""
+    if args.hunt:
+        return "hunt"
+    if args.csv_only:
+        return "csv"
+    if args.live_only or args.exclude_dead:
+        return "alive"
+    if args.errors_only:
+        return "errors"
+    if args.list:
+        return "list"
+    if args.least_first:
+        return "least"
+    return "full"
+
+
+def dump_options(args):
+    """Lossless command-line flags stored alongside the primary type."""
+    names = ("hunt", "csv_only", "live_only", "exclude_dead", "errors_only",
+             "list", "least_first", "exclude_errors")
+    options = [name.replace("_", "-") for name in names if getattr(args, name, False)]
+    options.append(f"minutes-{args.minutes:g}")
+    return ",".join(options)
+
+
+def insert_measure_batch(con, batch, err_batch, session_id, cycle_id):
+    """Inserts one flushed batch with its optional dump session/cycle links."""
+    if batch:
+        con.executemany(
+            "INSERT INTO mesures (register,timestamp,reply,csv_id,enum,nn,ign,uch,uch_signed,"
+            "uin_le,uin_le_div10,sin_le,sin_le_div10,uin_be,uin_be_div10,bcd,uin3_le,"
+            "uin3_le_div10,dump_session_id,dump_cycle_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [line.split(";") + [session_id, cycle_id] for line in batch])
+    for line in err_batch:
+        con.execute(
+            "INSERT INTO mesures (register,timestamp,csv_id,erreur,"
+            "dump_session_id,dump_cycle_id) VALUES (?,?,?,?,?,?)",
+            line.split(";") + [session_id, cycle_id])
+
+
 def main():
+    launch_started = datetime.now()
     ap = argparse.ArgumentParser(description="eBUS register dump via ebusd")
     ap.add_argument("--minutes", type=float, default=90, help="total duration in minutes (default 90)")
     ap.add_argument("--exclude-errors", action="store_true",
@@ -69,6 +114,9 @@ def main():
                          "smallest attempt count in the database (all the never-read ones "
                          "first, then all the 1-attempt ones, ...; register order kept "
                          "within each group)")
+    ap.add_argument("--tracking-source", choices=("script", "advanced-hunt"),
+                    default="script", help=argparse.SUPPRESS)
+    ap.add_argument("--hunt-run-id", type=int, help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     os.makedirs(LOGDIR, exist_ok=True)
@@ -171,23 +219,41 @@ def main():
     batch, err_batch = [], []
     stats = {"flush": 0.0, "wait": 0.0, "read": 0, "err": 0}
     range_time, range_cnt = {}, Counter()
+    session_id = None
+    active_cycle_id = None
+    cycle_errors = 0
+    cycle_status = "done"
+    session_status = "done"
+    i = 0
+    try:
+        session_id = dumpsessions.start_session(
+            con, dump_kind(args), launch_started,
+            len([r for r in lst if r not in skip]), source=args.tracking_source,
+            options=dump_options(args), hunt_run_id=args.hunt_run_id)
+        log(f"Dump session: {session_id} | type: {dump_kind(args)}"
+            + (f" | hunt run: {args.hunt_run_id}" if args.hunt_run_id else ""))
+    except Exception:
+        # The main loop's finally is not active yet: close what was opened here.
+        if session_id is not None:
+            try:
+                dumpsessions.finish_session(con, session_id, datetime.now(), "error")
+            except (sqlite3.Error, ValueError) as e:
+                log(f"WARNING: cannot close dump session ({e})")
+        try:
+            s.close()
+        except OSError:
+            pass
+        con.close()
+        raise
 
     def flush_batch():
         if not batch and not err_batch:
             return
         fb0 = time.time()
-        with open(out, "a", encoding="utf-8", newline="") as f:
-            f.write("\n".join(batch) + "\n")
         if batch:
-            con.executemany(
-                "INSERT INTO mesures (register,timestamp,reply,csv_id,enum,nn,ign,uch,uch_signed,"
-                "uin_le,uin_le_div10,sin_le,sin_le_div10,uin_be,uin_be_div10,bcd,uin3_le,"
-                "uin3_le_div10) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                [l.split(";") for l in batch])
-        for l in err_batch:
-            cells = l.split(";")
-            con.execute("INSERT INTO mesures (register,timestamp,csv_id,erreur) VALUES (?,?,?,?)",
-                        cells)
+            with open(out, "a", encoding="utf-8", newline="") as f:
+                f.write("\n".join(batch) + "\n")
+        insert_measure_batch(con, batch, err_batch, session_id, active_cycle_id)
         con.commit()
         batch.clear()
         err_batch.clear()
@@ -224,8 +290,12 @@ def main():
                 m = att.get(todo[0], 0)
                 todo = [r for r in todo if att.get(r, 0) == m]
             est = len(todo) / est_speed(cycle_start)
+            cycle_errors = 0
+            cycle_status = "done"
+            active_cycle_id = dumpsessions.start_cycle(
+                con, session_id, cycle, cycle_start, len(todo))
             log(f"=== Cycle {cycle} - start {cycle_start:%Y-%m-%d %H:%M:%S} - "
-                f"{len(todo)} registers to dump ({fmt_dur(est)}) ===")
+                f"{len(todo)} registers to dump, cycle remaining {fmt_dur(est)} ===")
             i = 0
             cur_range = ""
             # per-range count: the "Range XXnn" trace only appears if the
@@ -256,6 +326,8 @@ def main():
                         resp = ebusd.recv_reply(s, r)
                     except OSError as e:
                         log(f"ERROR: cannot reconnect ({e}), stopping.")
+                        cycle_status = "error"
+                        session_status = "error"
                         break
                 dt_reg = time.time() - tr0
                 stats["wait"] += dt_reg
@@ -268,6 +340,7 @@ def main():
                         f.write(f"{r};{ts};{k};invalid numeric argument\n")
                     err_batch.append(f"{r};{ts};{k};invalid numeric argument")
                     stats["err"] += 1
+                    cycle_errors += 1
                     if args.exclude_errors:
                         skip.add(r)
                         log(f"Register {r}: invalid numeric argument, excluded from next cycles")
@@ -293,17 +366,43 @@ def main():
                 if i % 100 == 0:
                     flush_batch()
                     el = (datetime.now() - cycle_start).total_seconds()
+                    speed = i / max(el, 0.001)
+                    remaining = max(len(todo) - i, 0) / est_speed(cycle_start)
                     log(f"  Cycle {cycle} range {cur_range}nn: {i} / {len(todo)}"
-                        f" ({i / max(el, 0.001):.1f} reg/s)")
+                        f" ({speed:.1f} reg/s, cycle remaining {fmt_dur(remaining)})")
             flush_batch()
-            dur = (datetime.now() - cycle_start).total_seconds()
+            cycle_end = datetime.now()
+            dur = (cycle_end - cycle_start).total_seconds()
+            dumpsessions.finish_cycle(con, active_cycle_id, cycle_end, cycle_status,
+                                      i, cycle_errors)
+            active_cycle_id = None
             sess_time += dur
-            log(f"Cycle {cycle} done in {dur / 60:.1f} min ({i} registers, "
+            log(f"Cycle {cycle} {cycle_status} in {dur / 60:.1f} min ({i} registers, "
                 f"{i / max(dur, 0.001):.1f} reg/s)")
+            if session_status == "error":
+                break
     except KeyboardInterrupt:
+        cycle_status = "stopped"
+        session_status = "stopped"
         log("Stop requested (Ctrl+C): saving the current batch...")
         flush_batch()
+    except Exception:
+        cycle_status = "error"
+        session_status = "error"
+        raise
     finally:
+        ended = datetime.now()
+        if active_cycle_id is not None:
+            try:
+                dumpsessions.finish_cycle(con, active_cycle_id, ended, cycle_status,
+                                          i, cycle_errors)
+            except (sqlite3.Error, ValueError) as e:
+                log(f"WARNING: cannot close dump cycle ({e})")
+        if session_id is not None:
+            try:
+                dumpsessions.finish_session(con, session_id, ended, session_status)
+            except (sqlite3.Error, ValueError) as e:
+                log(f"WARNING: cannot close dump session ({e})")
         try:
             s.close()
         except OSError:

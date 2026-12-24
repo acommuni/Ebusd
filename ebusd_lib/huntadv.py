@@ -19,7 +19,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timedelta
 
-from . import csvconfig
+from . import csvconfig, dumpsessions
 from .decoding import (decode_dump, decode_telegram, num_from_reply,
                       val_from_reply)
 from .logutil import log
@@ -83,7 +83,10 @@ SCHEMA = (
        pid INTEGER,
        returncode INTEGER,
        logfile TEXT NOT NULL DEFAULT '',
-       error TEXT NOT NULL DEFAULT '')""",
+       error TEXT NOT NULL DEFAULT '',
+       dump_session_id TEXT,
+       dump_date TEXT,
+       date_source TEXT NOT NULL DEFAULT 'script')""",
     """CREATE TABLE IF NOT EXISTS hunt_candidates (
        session_id INTEGER NOT NULL REFERENCES hunt_sessions(id) ON DELETE CASCADE,
        register TEXT NOT NULL,
@@ -123,6 +126,20 @@ def ensure_schema():
     try:
         for statement in SCHEMA:
             con.execute(statement)
+        columns = {row[1] for row in con.execute("PRAGMA table_info(hunt_runs)")}
+        additions = (
+            ("dump_session_id", "TEXT"),
+            ("dump_date", "TEXT"),
+            ("date_source", "TEXT NOT NULL DEFAULT 'script'"),
+        )
+        for name, declaration in additions:
+            if name in columns:
+                continue
+            try:
+                con.execute(f"ALTER TABLE hunt_runs ADD COLUMN {name} {declaration}")
+            except sqlite3.Error as exc:
+                if "duplicate column name" not in str(exc).lower():
+                    raise
         con.commit()
     finally:
         con.close()
@@ -374,6 +391,17 @@ def _run_dict(row):
     return item
 
 
+def _finish_linked_dump(con, row, ended, status):
+    """Closes a still-running dump session linked to an exited Hunt process."""
+    session_id = row["dump_session_id"] if "dump_session_id" in row.keys() else None
+    if not session_id:
+        return
+    current = con.execute(
+        "SELECT status FROM dump_sessions WHERE id=?", (session_id,)).fetchone()
+    if current and current["status"] == "running":
+        dumpsessions.finish_session(con, session_id, ended, status)
+
+
 def _refresh_run(con, row):
     with _LOCK:
         proc = _PROCESSES.get(row["id"])
@@ -384,9 +412,12 @@ def _refresh_run(con, row):
             return
         _PROCESSES.pop(row["id"], None)
     status = "done" if rc == 0 else "error"
+    session_status = "done" if rc == 0 else "stopped"
+    ended = _now()
     con.execute(
         "UPDATE hunt_runs SET status=?,ended=?,returncode=? WHERE id=? AND owner=?",
-        (status, _now(), rc, row["id"], _OWNER))
+        (status, ended, rc, row["id"], _OWNER))
+    _finish_linked_dump(con, row, ended, session_status)
     con.commit()
 
 
@@ -394,6 +425,7 @@ def dump_status(q):
     ensure_schema()
     con = _connect()
     try:
+        dumpsessions.expire_stale_sessions(con)
         session_id = _int_param(q, "session_id", 0, 0, 2147483647)
         if session_id:
             rows = con.execute(
@@ -429,11 +461,12 @@ def start_dump(q):
             count = con.execute("SELECT COUNT(*) n FROM hunt").fetchone()["n"]
             if not count:
                 raise ValueError("The Hunt list is empty; add registers before dumping.")
+        started = _now()
         cur = con.execute(
             """INSERT INTO hunt_runs
-               (session_id,owner,scope,minutes,status,started)
-               VALUES (?,?,?,?, 'starting',?)""",
-            (session_id, _OWNER, scope, minutes, _now()))
+               (session_id,owner,scope,minutes,status,started,dump_date,date_source)
+               VALUES (?,?,?,?,'starting',?,?,'script')""",
+            (session_id, _OWNER, scope, minutes, started, started))
         run_id = cur.lastrowid
         con.commit()
     finally:
@@ -444,7 +477,9 @@ def start_dump(q):
     log_path = os.path.join(BASE, rel_log)
     os.makedirs(LOGDIR, exist_ok=True)
     cmd = [sys.executable, os.path.join(BASE, "dump_registres.py"),
-           "--minutes", f"{minutes:g}"]
+           "--minutes", f"{minutes:g}",
+           "--tracking-source", "advanced-hunt",
+           "--hunt-run-id", str(run_id)]
     if scope == "hunt":
         cmd.append("--hunt")
     elif scope == "csv":
@@ -486,6 +521,26 @@ def start_dump(q):
         raise ValueError("Cannot start dump: " + str(exc))
 
 
+def add_manual_dump_date(q):
+    """Adds a manually entered dump date to an advanced-hunt session."""
+    session_id = _session_id(q)
+    dump_date = _timestamp(q.get("dump_date"))
+    ensure_schema()
+    con = _connect()
+    try:
+        _session(con, session_id)
+        cur = con.execute(
+            """INSERT INTO hunt_runs
+               (session_id,owner,scope,minutes,status,started,ended,dump_date,date_source)
+               VALUES (?,'manual','manual',0,'manual',?,?,?,'manual')""",
+            (session_id, dump_date, dump_date, dump_date))
+        con.commit()
+        return {"ok": True, "run_id": cur.lastrowid, "dump_date": dump_date,
+                "date_source": "manual"}
+    finally:
+        con.close()
+
+
 def stop_dump(q):
     if q.get("confirm") != "1":
         raise ValueError("Confirmation required before stopping a dump.")
@@ -517,9 +572,11 @@ def stop_dump(q):
         rc = proc.poll()
         with _LOCK:
             _PROCESSES.pop(run_id, None)
+        ended = _now()
         con.execute(
             "UPDATE hunt_runs SET status='stopped',ended=?,returncode=? WHERE id=?",
-            (_now(), rc, run_id))
+            (ended, rc, run_id))
+        _finish_linked_dump(con, row, ended, "stopped")
         con.commit()
         log(f"ADVANCED HUNT dump {run_id} stopped")
         return {"ok": True, "returncode": rc}
@@ -622,7 +679,7 @@ def _build_channels(rows):
                        cfg.get("unit", ""), cfg.get("name", "main"), reply)
         fields = csvconfig.CFG_FIELDS.get(reg, [])
         if fields:
-            for index, field in enumerate(decode_telegram(reply, fields)):
+            for index, field in enumerate(decode_telegram(reply, fields, reg=reg)):
                 name = field.get("name") or ""
                 if (not name or name.startswith("_")
                         or str(field.get("typ") or "").startswith("IGN")):
@@ -1267,6 +1324,8 @@ def handle(view, q):
             return set_candidate_status(q)
         if view == "ha_dump_start":
             return start_dump(q)
+        if view == "ha_dump_date_manual":
+            return add_manual_dump_date(q)
         if view == "ha_dump_stop":
             return stop_dump(q)
         if view == "ha_dump_status":

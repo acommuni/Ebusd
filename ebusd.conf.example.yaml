@@ -27,3 +27,6 @@ dump:
   # Explicit list of registers dumped by dump_list.bat (--list)
   # Examples: 6847 (flame_power_kw), 7647 (ext_temp), 0120 (heating_status)
   registers: 6847, 7647, 0120
+  # Mark a running session/cycle stopped after this much inactivity (hours).
+  # Recent measurements or cycles keep it running. 0 disables automation.
+  session_timeout_hours: 3

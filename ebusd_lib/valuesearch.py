@@ -231,7 +231,7 @@ def _row_matches(row, target, tolerance):
     # big-endian types, and dividers such as /100 that have no generic column.
     fields = csvconfig.CFG_FIELDS.get(row["register"]) or []
     if fields and row["reply"]:
-        decoded = decode_telegram(row["reply"], fields)
+        decoded = decode_telegram(row["reply"], fields, reg=row["register"])
         main_idx = (csvconfig.CFG_FMT.get(row["register"]) or {}).get("idx")
         for idx, original in enumerate(fields):
             field = decoded[idx] if idx < len(decoded) else {}

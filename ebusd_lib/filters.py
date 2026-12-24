@@ -23,7 +23,7 @@ FILT_OPS = {"eq", "ne", "contains", "starts", "lt", "gt", "empty", "nonempty"}
 # Columns of the detail history table that accept Excel-like value filters
 DETAIL_FCOLS = {"timestamp", "val_dec", "unit", "reply", "uch", "uch_signed", "bcd",
                 "uin_le", "uin_le_div10", "sin_le", "sin_le_div10", "uin_be",
-                "uin_be_div10", "uin3_le", "uin3_le_div10"}
+                "uin_be_div10", "sin_be", "sin_be_div10", "uin3_le", "uin3_le_div10"}
 RX_NUM = re.compile(r"^-?\d+(\.\d+)?$")
 
 

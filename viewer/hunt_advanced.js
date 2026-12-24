@@ -1,10 +1,13 @@
 /* Advanced event-driven hunt. Loaded after the main viewer script. */
 /* global api, huntList, huntUnique, huntSave, huntSelectionStatus, huntRenderChips,
-   huntChartReload, xOpts, attachTimeZoom, Chart */
+   huntChartReload, huntAddButton, huntAddFromView, xOpts, attachTimeZoom, Chart */
 
 const haState = {
   active: false, busy: false, sessions: [], session: null, candidates: [],
   runs: [], params: null, lastAnalysis: null, chart: null, logRun: 0,
+  compareSessions: [], compareCycles: [], compareCycleCache: new Map(),
+  compareSelected: new Set(), compareMode: 'table', compareRelations: [],
+  compareTableFormat: 'auto', compareResult: null, compareOffset: 0,
 };
 
 const HA_KINDS = {
@@ -86,7 +89,10 @@ function haTemplate() {
         </select>
         <input id="haDumpMinutes" type="number" min="1" max="1440" step="1" value="30" size="5" title="Duration in minutes"> min</div>
         <button type="button" id="haDumpStart" onclick="haStartDump()">▶ Start dump</button>
-        <span class="haMuted">Reads the bus and writes new measurements after confirmation.</span>
+        <span class="haMuted">Reads the bus and writes new measurements after confirmation. Script dumps get their date and session link automatically.</span>
+        <div class="haRow"><input type="datetime-local" step="1" id="haDumpDate" title="Manual dump date">
+        <button type="button" onclick="document.getElementById('haDumpDate').value=haNowValue()">Now</button>
+        <button type="button" id="haDumpDateAdd" onclick="haAddDumpDate()">+ Manual dump date</button></div>
         <div id="haRuns"></div><pre id="haDumpLog" class="haLog" style="display:none"></pre>
       </section>
       <section class="haCard haWide">
@@ -100,6 +106,57 @@ function haTemplate() {
           <button type="button" id="haAnalyzeBtn" onclick="haAnalyze()">🔎 Analyze</button>
         </div>
         <div class="haMuted">For each decoding, robust before/after medians are compared around every event. Repeated changes, opposite open/close directions and manual observations increase the score. Each candidate then states a potential measurement and an existing or draft CSV configuration; drafts are copied manually and never saved automatically.</div>
+      </section>
+      <section class="haCard haWide">
+        <h4>6. Comparer les cycles de dumps</h4>
+        <div class="haRow haWrap">
+          <button type="button" id="haCompareReload" onclick="haRefreshCompareSessions()">↻ Charger les cycles</button>
+          <label>Type <select id="haCompareType" onchange="haRefreshCompareSessions()">
+            <option value="">Tous les types</option>
+            <option value="full">full</option><option value="csv">csv</option>
+            <option value="hunt">hunt</option><option value="alive">alive</option>
+            <option value="errors">errors</option><option value="list">list</option>
+            <option value="least">least</option><option value="reimport">reimport</option>
+            <option value="get">get</option><option value="hunt_poll">hunt_poll</option>
+            <option value="hunt_once">hunt_once</option>
+          </select></label>
+          <label>Mode <select id="haCompareMode" onchange="haCompareModeChange()">
+            <option value="table">Tableau comparatif</option>
+            <option value="relations">Relations entre paires (= / &lt;&gt;)</option>
+          </select></label>
+          <label>Portée <select id="haCompareScope"><option value="all">Tous les registres</option><option value="hunt">Liste Hunt</option><option value="csv">Registres CSV</option></select></label>
+          <label>Décodage <select id="haCompareFormat">
+            <option value="auto">Auto (1 ligne / registre)</option>
+            <option value="all">Tous les décodages</option>
+            <option value="dec">Valeur CSV principale</option>
+            <option value="reply">Réponse brute</option>
+            <option value="uch">uch</option><option value="uch_signed">uch signé</option><option value="bcd">bcd</option>
+            <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
+            <option value="sin_le">sin_le</option><option value="sin_le_div10">sin_le /10</option>
+            <option value="uin_be">uin_be</option><option value="uin_be_div10">uin_be /10</option>
+            <option value="uin3_le">uin3_le</option><option value="uin3_le_div10">uin3_le /10</option>
+          </select></label>
+          <label>Registre <input id="haCompareReg" placeholder="6847, 4b*" size="12"></label>
+          <label><input type="checkbox" id="haCompareChanges" checked> Variations seulement</label>
+          <button type="button" id="haCompareBtn" onclick="haCompareDumps(0)">Comparer</button>
+        </div>
+        <div class="haRow haWrap"><input id="haCompareFilter" placeholder="Filtrer les cycles par date, session, cycle ou type" size="35" oninput="haRenderCompareSessions()">
+          <span id="haCompareSelected" class="haMuted"></span></div>
+        <div id="haCompareSessions" class="haCompareSessions"></div>
+        <div id="haRelationBuilder" style="display:none; margin:6px 0; padding:6px; border:1px solid #d8e0e8; background:#f7fafc">
+          <div class="haRow haWrap">
+            <select id="haRelationLeft" title="Premier cycle"></select>
+            <select id="haRelationOp" title="Relation attendue"><option value="=">=</option><option value="&lt;&gt;">&lt;&gt;</option></select>
+            <select id="haRelationRight" title="Second cycle"></select>
+            <button type="button" onclick="haRelationAdd()">+ Ajouter la relation</button>
+            <label><input type="checkbox" id="haRelationPassedOnly" checked> Toutes les relations vraies</label>
+          </div>
+          <div id="haRelationList" class="haRelationList"></div>
+          <div class="haMuted">Exemple : A = B et A &lt;&gt; C. Le résultat est calculé registre par registre sur la dernière valeur du reply brut. Une valeur absente donne « non déterminé ». Par défaut, seules les lignes dont toutes les relations sont vraies sont affichées.</div>
+        </div>
+        <div class="haMuted">Tous les types de dumps sont acceptés. Choisissez 2 à 8 cycles, y compris plusieurs cycles d’une même session. Les cycles en cours ou incomplets sont signalés et restent sélectionnables ; une comparaison d’un cycle en cours peut évoluer. Une colonne est ajoutée par cycle, dans l’ordre chronologique. La dernière lecture est comparée ; les lectures multiples et les valeurs absentes sont signalées. Les anciens CSV doivent d’abord être liés avec reimport_sessions.py.</div>
+        <div id="haCompareWarnings" class="haWarnings"></div>
+        <div id="haCompareResults" class="haCompareResults"></div>
       </section>
     </div>
     <div id="haMessage" role="status"></div>
@@ -124,6 +181,7 @@ function haToggle(force) {
   }
   if (haState.active) {
     haRefreshSessions().catch(e => haMsg(e.message, true));
+    haRefreshCompareSessions().catch(e => haMsg(e.message, true));
   } else {
     haCloseChart();
   }
@@ -265,6 +323,21 @@ async function haStartDump() {
   finally { button.disabled = false; }
 }
 
+async function haAddDumpDate() {
+  const session_id = haSessionId();
+  if (!session_id) return haMsg('Create or select a session first.', true);
+  const dump_date = document.getElementById('haDumpDate').value;
+  if (!dump_date) return haMsg('Enter the dump date first.', true);
+  const button = document.getElementById('haDumpDateAdd');
+  button.disabled = true;
+  try {
+    const r = await api({ view: 'ha_dump_date_manual', session_id, dump_date });
+    haMsg(`Manual dump date added: ${r.dump_date}.`);
+    await haRefreshRuns(false);
+  } catch (e) { haMsg(e.message, true); }
+  finally { button.disabled = false; }
+}
+
 async function haRefreshRuns(showLog) {
   const session_id = haSessionId();
   if (!session_id) return;
@@ -280,8 +353,18 @@ async function haRefreshRuns(showLog) {
 function haRenderRuns() {
   const el = document.getElementById('haRuns');
   if (!el) return;
-  el.innerHTML = haState.runs.length ? '<table><thead><tr><th>Run</th><th>Status</th><th>Scope</th><th>Started</th><th></th></tr></thead><tbody>' + haState.runs.map(r =>
-    `<tr><td>#${r.id}</td><td>${haEsc(r.status)}${r.controllable ? ' ●' : ''}</td><td>${haEsc(r.scope)} / ${r.minutes} min</td><td>${haEsc(r.started)}</td><td><button type="button" onclick="haShowLog(${r.id})">Log</button>${r.controllable ? ` <button type="button" onclick="haStopDump(${r.id})">⏹ Stop</button>` : ''}</td></tr>`).join('') + '</tbody></table>' : '';
+  const rows = haState.runs.map(r => {
+    const manual = r.scope === 'manual' || r.status === 'manual';
+    const logButton = r.logfile ? `<button type="button" onclick="haShowLog(${r.id})">Log</button>` : '';
+    const stopButton = r.controllable ? ` <button type="button" onclick="haStopDump(${r.id})">⏹ Stop</button>` : '';
+    return `<tr><td>#${r.id}${r.dump_session_id ? `<br><span class="haMuted">${haEsc(r.dump_session_id)}</span>` : ''}</td>` +
+      `<td>${haEsc(r.status)}${r.controllable ? ' ●' : ''}</td>` +
+      `<td>${haEsc(r.scope)}${manual ? '' : ` / ${r.minutes} min`}</td>` +
+      `<td>${haEsc(r.dump_date || (manual ? '' : r.started))}</td>` +
+      `<td>${haEsc(r.date_source || (manual ? 'manual' : 'script'))}</td>` +
+      `<td>${haEsc(manual ? '' : r.started)}</td><td>${logButton}${stopButton}</td></tr>`;
+  }).join('');
+  el.innerHTML = rows ? '<table><thead><tr><th>Run</th><th>Status</th><th>Scope</th><th>Dump date</th><th>Source</th><th>Started</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
 }
 
 async function haShowLog(id, render = true) {
@@ -387,7 +470,7 @@ function haRenderCandidates() {
       const channel = c.col + (c.field ? ' · ' + c.field : '');
       const status = c.status || 'candidate';
       const measurement = (c.identification || {}).measurement || {};
-      return `<tr><td><b>${c.score}</b></td><td><b>${haEsc(c.register)}</b></td><td class="haWrapCell"><b>${haEsc(measurement.label || 'Unidentified measurement')}</b><br><span class="haMuted">${haEsc(c.csv_id)}</span></td><td>${haEsc(channel)}${c.unit ? ' ' + haEsc(c.unit) : ''}</td><td>${c.event_hits}/${c.event_count}</td><td>${c.observation_hits}/${c.observation_count}</td><td><span class="haStatus ha-${haEsc(status)}">${haEsc(status)}</span></td><td class="haActions"><button type="button" onclick="haPlot('${c.register}','${c.col}')">📈 Plot</button><button type="button" onclick="haAddCandidate('${c.register}')">🎯 Hunt</button><button type="button" onclick="haCandidateStatus('${c.register}','${c.col}','confirmed')">✓</button><button type="button" onclick="haCandidateStatus('${c.register}','${c.col}','rejected')">✗</button></td></tr><tr><td colspan="8">${haIdentification(c)}${haEvidence(c)}</td></tr>`;
+      return `<tr><td><b>${c.score}</b></td><td><b>${haEsc(c.register)}</b></td><td class="haWrapCell"><b>${haEsc(measurement.label || 'Unidentified measurement')}</b><br><span class="haMuted">${haEsc(c.csv_id)}</span></td><td>${haEsc(channel)}${c.unit ? ' ' + haEsc(c.unit) : ''}</td><td>${c.event_hits}/${c.event_count}</td><td>${c.observation_hits}/${c.observation_count}</td><td><span class="haStatus ha-${haEsc(status)}">${haEsc(status)}</span></td><td class="haActions"><button type="button" onclick="haPlot('${c.register}','${c.col}')">📈 Plot</button>${huntAddButton(c.register, 'Hunt', 'haMessage')}<button type="button" onclick="haCandidateStatus('${c.register}','${c.col}','confirmed')">✓</button><button type="button" onclick="haCandidateStatus('${c.register}','${c.col}','rejected')">✗</button></td></tr><tr><td colspan="8">${haIdentification(c)}${haEvidence(c)}</td></tr>`;
     }).join('') + '</tbody></table>';
 }
 
@@ -421,16 +504,7 @@ async function haCandidateStatus(reg, col, status) {
 }
 
 async function haAddCandidate(reg) {
-  try {
-    if (!huntList.includes(reg)) {
-      huntList = huntUnique([...huntList, reg]);
-      huntSave(); huntSelectionStatus(); huntRenderChips();
-      await api({ view: 'hunt_add', reg });
-      if (view === 'hunt') await loadHunt();   // metadata before choosing the series format
-      await huntChartReload();
-    }
-    haMsg(`${reg} is in the Hunt list.`);
-  } catch (e) { haMsg(e.message, true); }
+  return huntAddFromView(reg, null, null, 'haMessage');
 }
 
 async function haPlot(reg, col) {
@@ -494,11 +568,324 @@ function haCloseChart() {
   if (wrap) wrap.style.display = 'none';
 }
 
+// ---- Read-only comparison: one dynamic column per selected dump cycle ----
+async function haRefreshCompareSessions() {
+  const button = document.getElementById('haCompareReload');
+  if (button) button.disabled = true;
+  try {
+    const type = document.getElementById('haCompareType').value;
+    const r = await api({ view: 'ha_compare_sessions', dump_type: type });
+    haState.compareSessions = r.sessions || [];
+    const nested = haState.compareSessions.flatMap(s => (s.cycles || []).map(c => ({
+      ...c, dump_type: c.dump_type || s.dump_type, source: c.source || s.source,
+    })));
+    const incoming = Array.isArray(r.cycles) ? r.cycles : nested;
+    for (const cycle of incoming) haState.compareCycleCache.set(cycle.key, cycle);
+    haState.compareCycles = [...haState.compareCycleCache.values()].sort((a, b) =>
+      String(b.started).localeCompare(String(a.started)) || String(b.key).localeCompare(String(a.key)));
+    const available = new Set(haState.compareCycles.map(c => c.key));
+    haState.compareSelected = new Set([...haState.compareSelected].filter(key => available.has(key)));
+    haRenderRelationBuilder();
+    haRenderCompareSessions();
+    const warning = document.getElementById('haCompareWarnings');
+    if (warning) warning.textContent = r.warning || '';
+    if (!haState.compareCycles.length) {
+      document.getElementById('haCompareResults').innerHTML =
+        '<p class="haMuted">Aucun cycle enregistré. Enregistrez de nouveaux dumps ou réimportez les anciens CSV.</p>';
+    }
+  } catch (e) { haMsg(e.message, true); }
+  finally { if (button) button.disabled = false; }
+}
+
+function haRenderCompareSessions() {
+  const el = document.getElementById('haCompareSessions');
+  if (!el) return;
+  const filter = (document.getElementById('haCompareFilter').value || '').toLowerCase();
+  const type = document.getElementById('haCompareType').value;
+  const issueLabels = {
+    running: 'en cours', error: 'en erreur', stopped: 'arrêté',
+    partial: 'lectures prévues manquantes', empty: 'aucune mesure exploitable',
+  };
+  const cycles = haState.compareCycles.filter(c =>
+    (!type || c.dump_type === type) && (!filter ||
+      `${c.started} ${c.ended || ''} ${c.session_id} ${c.cycle_number} ${c.key} ${c.dump_type} ${c.status} ${(c.issues || []).join(' ')}`.toLowerCase().includes(filter)));
+  el.innerHTML = cycles.length ? cycles.map(c => {
+    const checked = haState.compareSelected.has(c.key);
+    const issues = Array.isArray(c.issues) ? c.issues : [];
+    const issueText = issues.map(issue => issueLabels[issue] || issue).join(', ');
+    const progress = c.registers_planned != null && c.registers_read != null
+      ? ` · ${c.registers_read}/${c.registers_planned} lectures prévues` : '';
+    const label = `${c.started} · ${c.dump_type} · cycle ${c.cycle_number} · ${c.session_id} · ${c.n_measures} mesures${progress} · ${c.status}${issueText ? ` · ⚠ incomplet: ${issueText}` : ''}`;
+    const title = `Session: ${c.session_id} · Fin: ${c.ended || ''} · Source: ${c.source || ''}${issueText ? ` · ${issueText}` : ''}`;
+    return `<label class="haDumpOption${issues.length ? ' haDumpIncomplete' : ''}" title="${haEsc(title)}">
+      <input type="checkbox" value="${haEsc(c.key)}" ${checked ? 'checked' : ''}
+        onchange="haCompareToggle('${c.key}',this.checked)"> ${haEsc(label)}</label>`;
+  }).join('') : '<span class="haMuted">Aucun cycle ne correspond à ce filtre.</span>';
+  document.getElementById('haCompareSelected').textContent =
+    `${haState.compareSelected.size} cycle(s) sélectionné(s) / 8`;
+}
+
+function haCompareCycleLabel(key) {
+  const cycle = haState.compareCycleCache.get(key);
+  return cycle ? `${cycle.started} · ${cycle.dump_type} · cycle ${cycle.cycle_number} · ${cycle.session_id}` : key;
+}
+
+function haCompareCycleHeader(cycleOrKey) {
+  const cycle = typeof cycleOrKey === 'string'
+    ? haState.compareCycleCache.get(cycleOrKey) : cycleOrKey;
+  if (!cycle) return String(cycleOrKey || '');
+  return `${cycle.started} · ${cycle.dump_type}\ncycle ${cycle.cycle_number} · ${cycle.session_id}`;
+}
+
+function haRelationHeader(relation) {
+  return `${haCompareCycleHeader(relation.left)}\n${relation.op}\n${haCompareCycleHeader(relation.right)}`;
+}
+
+function haCompareModeChange() {
+  const next = document.getElementById('haCompareMode').value;
+  const formatEl = document.getElementById('haCompareFormat');
+  if (next === 'relations' && haState.compareMode !== 'relations') {
+    haState.compareTableFormat = formatEl.value;
+  }
+  haState.compareMode = next;
+  const relations = next === 'relations';
+  formatEl.parentElement.style.display = relations ? 'none' : '';
+  formatEl.value = relations ? 'reply' : haState.compareTableFormat;
+  document.getElementById('haRelationBuilder').style.display = relations ? 'block' : 'none';
+  document.getElementById('haCompareChanges').parentElement.style.display = relations ? 'none' : '';
+  document.getElementById('haCompareBtn').textContent = relations ? 'Comparer les relations' : 'Comparer';
+  haState.compareResult = null;
+  haState.compareOffset = 0;
+  document.getElementById('haCompareResults').innerHTML = '';
+  document.getElementById('haCompareWarnings').innerHTML = '';
+  haRenderRelationBuilder();
+}
+
+function haRenderRelationBuilder() {
+  const leftEl = document.getElementById('haRelationLeft');
+  const rightEl = document.getElementById('haRelationRight');
+  if (!leftEl || !rightEl) return;
+  const selected = haState.compareCycles.filter(cycle => haState.compareSelected.has(cycle.key));
+  const available = new Set(selected.map(cycle => cycle.key));
+  haState.compareRelations = haState.compareRelations.filter(relation =>
+    available.has(relation.left) && available.has(relation.right));
+  const fill = (el) => {
+    const current = el.value;
+    el.innerHTML = selected.map(cycle =>
+      `<option value="${haEsc(cycle.key)}">${haEsc(haCompareCycleLabel(cycle.key))}</option>`).join('');
+    if ([...el.options].some(option => option.value === current)) el.value = current;
+  };
+  fill(leftEl);
+  fill(rightEl);
+  const list = document.getElementById('haRelationList');
+  list.innerHTML = haState.compareRelations.length ? haState.compareRelations.map((relation, index) =>
+    `<div class="haRelationItem"><b>${haEsc(haCompareCycleLabel(relation.left))}</b> ${haEsc(relation.op)} <b>${haEsc(haCompareCycleLabel(relation.right))}</b>
+      <button type="button" onclick="haRelationRemove(${index})" title="Supprimer cette relation">✕</button></div>`).join('') :
+    '<span class="haMuted">Aucune relation. Ajoutez par exemple A = B et A &lt;&gt; C.</span>';
+}
+
+function haRelationAdd() {
+  const left = document.getElementById('haRelationLeft').value;
+  const right = document.getElementById('haRelationRight').value;
+  const op = document.getElementById('haRelationOp').value;
+  if (!left || !right || left === right) return haMsg('Choisissez deux cycles différents.', true);
+  if (haState.compareRelations.length >= 32) return haMsg('Maximum 32 relations.', true);
+  if (haState.compareRelations.some(relation =>
+    relation.left === left && relation.right === right && relation.op === op)) {
+    return haMsg('Cette relation est déjà présente.', true);
+  }
+  haState.compareRelations.push({ left, op, right });
+  haRenderRelationBuilder();
+}
+
+function haRelationRemove(index) {
+  haState.compareRelations.splice(index, 1);
+  haRenderRelationBuilder();
+}
+
+function haCompareToggle(key, checked) {
+  if (checked && !haState.compareSelected.has(key) && haState.compareSelected.size >= 8) {
+    haMsg('Maximum 8 cycles par comparaison.', true);
+    haRenderCompareSessions();
+    return;
+  }
+  if (checked) haState.compareSelected.add(key);
+  else haState.compareSelected.delete(key);
+  haRenderRelationBuilder();
+  haRenderCompareSessions();
+}
+
+async function haCompareDumps(offset = 0) {
+  const ids = [...haState.compareSelected];
+  const relationMode = haState.compareMode === 'relations';
+  if (ids.length < 2) return haMsg('Sélectionnez au moins 2 cycles à comparer.', true);
+  if (relationMode && !haState.compareRelations.length) {
+    return haMsg('Ajoutez au moins une relation, par exemple A = B.', true);
+  }
+  const button = document.getElementById('haCompareBtn');
+  button.disabled = true;
+  haMsg('Comparaison des cycles en cours...');
+  try {
+    const r = await api({
+      view: 'ha_compare', cycle_ids: ids.join(','), mode: haState.compareMode,
+      relations: relationMode ? JSON.stringify(haState.compareRelations) : '',
+      scope: document.getElementById('haCompareScope').value,
+      format: document.getElementById('haCompareFormat').value,
+      reg: document.getElementById('haCompareReg').value.trim(),
+      changes_only: !relationMode && document.getElementById('haCompareChanges').checked ? '1' : '',
+      passed_only: relationMode
+        ? (document.getElementById('haRelationPassedOnly').checked ? '1' : '0') : '',
+      limit: '200', offset: String(offset),
+    });
+    haState.compareResult = r;
+    haState.compareOffset = r.offset || 0;
+    haRenderCompareResults();
+    haMsg(`${r.total} ligne(s), ${r.register_count} registre(s), ${r.measurement_count} mesures analysées.`);
+  } catch (e) { haMsg(e.message, true); }
+  finally { button.disabled = false; }
+}
+
+function haCompareStatus(row) {
+  const labels = {
+    changed: 'Modifiée', stable: 'Stable', variable: 'Variable dans un cycle',
+    partial: 'Stable partielle', single: 'Non comparable',
+  };
+  let label = labels[row.status] || row.status;
+  if (row.missing && row.status !== 'single') label += ` · ${row.missing} absent(es)`;
+  if (row.intra_dump && row.status === 'changed') label += ' · lectures multiples';
+  const groups = Array.isArray(row.value_groups) ? row.value_groups : [];
+  const brief = value => {
+    const text = String(value == null ? '' : value);
+    return text.length > 32 ? text.slice(0, 29) + '...' : text;
+  };
+  if (row.changed && groups.length > 1) {
+    const minority = groups.find(group => group.count === 1);
+    const majority = groups.find(group => group.count > 1);
+    if (groups.length === 2 && minority && majority) {
+      label += ` · ${majority.count} valeurs identiques (${brief(majority.value)})` +
+        ` · 1 différente (${brief(minority.value)}, cycle ${minority.dumps[0] + 1})`;
+    } else {
+      label += ' · ' + groups.map(group =>
+        `${group.count}× ${brief(group.value)}`).join(' · ');
+    }
+  }
+  return `<span class="haStatus haCompare-${haEsc(row.status)}">${haEsc(label)}</span>`;
+}
+
+function haCompareCell(cell, unit) {
+  if (!cell) return '<td class="haCompareMissing" title="Aucune valeur dans ce cycle">—</td>';
+  const multiple = cell.distinct > 1;
+  const title = `Dernière lecture: ${cell.timestamp}\nRéponse: ${cell.reply}\nValeurs distinctes: ${cell.values.join(' | ')}`;
+  return `<td class="haCompareCell" title="${haEsc(title)}"><b>${haEsc(cell.value)}</b>${unit ? ' ' + haEsc(unit) : ''}` +
+    `${multiple ? ` <span class="haCompareMulti">${cell.distinct} valeurs</span>` : ''}<br>` +
+    `<span class="haMuted">${haEsc(cell.timestamp)} · ${cell.reads} lecture(s)</span></td>`;
+}
+
+function haRelationCheck(check) {
+  const brief = value => {
+    const text = String(value == null ? 'absent' : value);
+    return text.length > 24 ? text.slice(0, 21) + '...' : text;
+  };
+  const values = `${brief(check.left_value)} ${check.actual || '?'} ${brief(check.right_value)}`;
+  const title = `Attendu: ${check.op} · Réel: ${check.actual || 'non déterminé'} · ${values}`;
+  if (check.passed == null) {
+    return `<td class="haRelationUnknown" title="${haEsc(title)}">? Non déterminé<br><span class="haMuted">${haEsc(values)}</span></td>`;
+  }
+  const passed = check.passed === true;
+  return `<td class="${passed ? 'haRelationPass' : 'haRelationFail'}" title="${haEsc(title)}">${passed ? '✓ Vrai' : '✗ Faux'}<br><span class="haMuted">${haEsc(values)}</span></td>`;
+}
+
+function haRenderRelationResults(r) {
+  const el = document.getElementById('haCompareResults');
+  if (!r.rows.length) {
+    el.innerHTML = r.passed_only
+      ? '<p class="haMuted">Aucun registre ne satisfait toutes les relations. Décochez le filtre pour voir les autres résultats.</p>'
+      : '<p class="haMuted">Aucun registre ne correspond aux filtres.</p>';
+    return;
+  }
+  const heads = [
+    { label: 'Résultat', className: 'haCompareStatusHead' },
+    { label: 'Registre', className: 'haCompareRegisterHead' },
+    { label: 'csv_id', className: 'haCompareCsvHead' },
+  ].concat((r.relations || []).map(relation => ({
+    label: haRelationHeader(relation), className: 'haCompareCycleHead haRelationHead',
+  })), [{ label: 'Actions', className: 'haCompareActionsHead' }]);
+  const statusLabels = { passed: 'OK', failed: 'Échec', unknown: 'Incomplet' };
+  const body = r.rows.map(row => {
+    return '<tr>' +
+      `<td class="haRelation-${haEsc(row.relation_status)}">${haEsc(statusLabels[row.relation_status] || row.relation_status)}</td>` +
+      `<td><b>${haEsc(row.register)}</b></td><td class="haWrapCell">${haEsc(row.csv_id)}</td>` +
+      row.checks.map(haRelationCheck).join('') +
+      `<td>${huntAddButton(row.register, 'Hunt', 'haMessage')}</td></tr>`;
+  }).join('');
+  const pages = Math.max(1, Math.ceil(r.total / r.limit));
+  const page = Math.floor(r.offset / r.limit) + 1;
+  const counts = Object.entries(r.counts || {}).filter(([, count]) => count)
+    .map(([status, count]) => `${statusLabels[status] || status}: ${count}`).join(' · ');
+  const totalLabel = r.passed_only && r.total_all != null
+    ? `${r.total} ligne(s) sur ${r.total_all}` : `${r.total} ligne(s)`;
+  el.innerHTML = `<div class="haRow haWrap haComparePages">
+      <button type="button" ${r.offset <= 0 ? 'disabled' : ''} onclick="haCompareDumps(${Math.max(0, r.offset - r.limit)})">◀</button>
+      <span>Page ${page}/${pages} · ${totalLabel} · ${r.register_count} registre(s)${counts ? ' · ' + haEsc(counts) : ''}</span>
+      <button type="button" ${r.offset + r.limit >= r.total ? 'disabled' : ''} onclick="haCompareDumps(${r.offset + r.limit})">▶</button>
+    </div><div class="haCompareTableWrap"><table class="haCompareTable"><thead><tr>` +
+    heads.map(head => `<th class="${head.className}">${haEsc(head.label).replace(/\n/g, '<br>')}</th>`).join('') +
+    `</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function haRenderCompareResults() {
+  const el = document.getElementById('haCompareResults');
+  const r = haState.compareResult;
+  if (!el || !r) return;
+  document.getElementById('haCompareWarnings').innerHTML =
+    (r.warnings || []).map(w => `<div>⚠ ${haEsc(w)}</div>`).join('');
+  if (r.mode === 'relations') {
+    haRenderRelationResults(r);
+    return;
+  }
+  if (!r.rows.length) {
+    el.innerHTML = '<p class="haMuted">Aucune ligne ne correspond aux filtres.</p>';
+    return;
+  }
+  const heads = [
+    { label: 'Variation', className: 'haCompareStatusHead' },
+    { label: 'Registre', className: 'haCompareRegisterHead' },
+    { label: 'csv_id', className: 'haCompareCsvHead' },
+    { label: 'Décodage', className: 'haCompareDecodingHead' },
+    { label: 'Δ premier → dernier', className: 'haCompareDeltaHead' },
+    { label: 'Unité', className: 'haCompareUnitHead' },
+  ].concat((r.cycles || []).map(c => ({
+    label: haCompareCycleHeader(c), className: 'haCompareCycleHead',
+  })), [{ label: 'Actions', className: 'haCompareActionsHead' }]);
+  const body = r.rows.map(row => {
+    const channel = row.col + (row.field ? ` · ${row.field}` : '');
+    return '<tr>' +
+      `<td>${haCompareStatus(row)}</td><td><b>${haEsc(row.register)}</b></td>` +
+      `<td class="haWrapCell">${haEsc(row.csv_id)}</td><td>${haEsc(channel)}</td>` +
+      `<td class="${row.delta && row.delta !== '0' ? 'bouge' : ''}">${haEsc(row.delta)}</td>` +
+      `<td>${haEsc(row.unit)}</td>` +
+      row.cells.map(cell => haCompareCell(cell, row.unit)).join('') +
+      `<td>${huntAddButton(row.register, 'Hunt', 'haMessage')}</td></tr>`;
+  }).join('');
+  const pages = Math.max(1, Math.ceil(r.total / r.limit));
+  const page = Math.floor(r.offset / r.limit) + 1;
+  const counts = Object.entries(r.counts || {}).filter(([, count]) => count)
+    .map(([status, count]) => `${status}: ${count}`).join(' · ');
+  el.innerHTML = `<div class="haRow haWrap haComparePages">
+      <button type="button" ${r.offset <= 0 ? 'disabled' : ''} onclick="haCompareDumps(${Math.max(0, r.offset - r.limit)})">◀</button>
+      <span>Page ${page}/${pages} · ${r.total} ligne(s) · ${r.register_count} registre(s)${counts ? ' · ' + haEsc(counts) : ''}</span>
+      <button type="button" ${r.offset + r.limit >= r.total ? 'disabled' : ''} onclick="haCompareDumps(${r.offset + r.limit})">▶</button>
+    </div><div class="haCompareTableWrap"><table class="haCompareTable"><thead><tr>` +
+    heads.map(head => `<th class="${head.className}">${haEsc(head.label).replace(/\n/g, '<br>')}</th>`).join('') +
+    `</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
 window.addEventListener('load', () => {
   const box = document.getElementById('haBox');
   if (!box) return;
   box.innerHTML = haTemplate();
   document.getElementById('haEventTime').value = haNowValue();
   document.getElementById('haObsTime').value = haNowValue();
+  document.getElementById('haDumpDate').value = haNowValue();
   setInterval(() => { if (haState.active && haSessionId()) haRefreshRuns(false).catch(() => {}); }, 5000);
 });

@@ -13,7 +13,7 @@
   #bar button { padding: 5px 14px; border-radius: 4px; border: none; background: #ff9f1c; font-weight: bold; cursor: pointer; }
   #main { display: flex; flex: 1; overflow: hidden; }
   #left { width: 46%; min-width: 20%; display: flex; flex-direction: column; overflow: hidden; }
-  #tblWrap { flex: 1 1 auto; overflow: auto; }
+  #tblWrap { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
   /* hunt charts (bottom-left): one chart per group of comparable registers */
   #huntCharts { display: none; flex: none; max-height: 55%; overflow-y: auto; border-top: 2px solid #2a9d3f; background: #fff; }
   .huntGrp { padding: 2px 8px 4px; }
@@ -43,6 +43,10 @@
   .huntGraphBtn.on { filter: none; opacity: 1; border-color: #2a9d3f; background: #eefaf0; }
   .huntRemoveBtn { border: 1px solid #d7a3a3; color: #c1121f; font-weight: bold; }
   .huntRemoveBtn:hover { background: #c1121f; color: #fff; }
+  .huntAddBtn { border: 1px solid #b8c4ce; border-radius: 3px; background: #fff; color: #16324f; cursor: pointer; font-size: 10px; padding: 1px 4px; white-space: nowrap; }
+  .huntAddBtn.is-in { border-color: #2a9d3f; background: #eefaf0; color: #17653a; }
+  .huntAddBtn:disabled { cursor: default; opacity: .75; }
+  #tbl .huntAddBtn { width: 19px; height: 19px; padding: 0; line-height: 15px; vertical-align: middle; }
   /* sub-counters (fields of an encompassing telegram): gray italic, indented;
      the parent register stays bold */
   .subrow td { color: #8a94a0; font-style: italic; }
@@ -60,9 +64,17 @@
   .tag { display: inline-block; padding: 0 6px; border-radius: 8px; background: #d8e4f0; font-size: 11px; }
   .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #ffe3b3; font-size: 12px; margin: 0 2px; }
   .chip a { color: #c1121f; text-decoration: none; font-weight: bold; margin-left: 4px; }
+  /* Keep long hunt lists and their controls reachable in the fixed-height pane. */
+  #huntBox { min-height: 0; overflow: auto; }
+  #huntChips { display: block; max-height: 132px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; margin: 4px 0; padding: 3px; border: 1px solid #c9e7d2; background: #fff; }
+  #huntChips:empty { display: none; }
   #status { font-size: 12px; }
   /* advanced event hunt: dedicated scrollable workspace in the right pane */
   #haBox { flex: 1; min-height: 0; overflow: auto; padding: 10px; background: #f7fafc; border-top: 2px solid #7b2cbf; }
+  #dumpsBox { flex: 1; min-height: 0; overflow: auto; padding: 10px; background: #f7fafc; border-top: 2px solid #486581; }
+  #dumpsBox h3, #dumpsBox h4 { margin: 2px 0 8px; color: #16324f; }
+  #dumpsBox .dumpMeta { color: #5c6b78; font-size: 12px; white-space: normal; overflow-wrap: anywhere; margin-bottom: 8px; }
+  #dumpsBox table { background: #fff; }
   #haBox h4 { margin: 2px 0 6px; color: #16324f; }
   #haBox input, #haBox select, #haBox button { padding: 3px 6px; margin: 2px; }
   #haBox input { max-width: 100%; }
@@ -98,6 +110,20 @@
   .zoomCtl button { width: 25px; height: 23px; padding: 0; border: 1px solid #9aa7b4; border-radius: 3px; background: #fff; color: #16324f; font-weight: bold; cursor: pointer; }
   .zoomCtl button:hover { background: #ffe3b3; }
   /* read-only numeric value search workspace (Hunt) */
+  #toolsBox { flex: 1; min-height: 0; overflow: hidden; padding: 12px; background: #f7fafc; flex-direction: column; }
+  #toolsBox > * { flex: none; }
+  #toolsBox h3 { margin: 2px 0 6px; color: #16324f; }
+  #toolsBox input, #toolsBox select, #toolsBox button { padding: 4px 7px; margin: 2px; }
+  #toolHex { font-family: Consolas; font-size: 14px; }
+  #toolMeta { margin: 6px 0; color: #486581; font-family: Consolas; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+  #toolStatus { padding: 5px 0; font-weight: bold; white-space: normal; }
+  #toolResults { flex: 1 1 auto; min-height: 120px; overflow: auto; margin-top: 4px; background: #fff; border: 1px solid #d8e0e8; }
+  #toolResults table { width: max-content; min-width: 100%; font-size: 12px; }
+  #toolResults th { z-index: 2; }
+  #toolResults td { vertical-align: top; }
+  #toolResults td.toolDesc, #toolResults td.toolError { white-space: normal; overflow-wrap: anywhere; min-width: 180px; }
+  #toolResults td.toolValue { font-family: Consolas; font-weight: bold; min-width: 90px; }
+  #toolResults tr.toolInvalid { background: #fff7e8; color: #8a5a00; }
   #vsBox { flex: 1; min-height: 0; overflow: auto; padding: 10px; background: #f7fafc; border-top: 2px solid #1b6ca8; }
   #vsBox h3 { margin: 2px 0 6px; color: #16324f; }
   #vsBox input, #vsBox select, #vsBox button { padding: 3px 6px; margin: 2px; }
@@ -112,6 +138,48 @@
   #vsResults td.vsWrap { white-space: normal; overflow-wrap: anywhere; min-width: 150px; }
   .vsActions { white-space: nowrap; }
   .vsActions button { font-size: 11px; padding: 2px 4px; }
+  /* read-only multi-dump comparison in Advanced Hunt */
+  .haCompareSessions { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; margin: 5px 0; padding: 4px; background: #f4f7fa; border: 1px solid #d8e0e8; }
+  .haDumpOption { display: block; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; cursor: pointer; font-size: 12px; }
+  .haDumpOption:hover { background: #e6eef5; }
+  .haDumpOption.haDumpIncomplete { background: #fff7e8; color: #8a5a00; }
+  .haDumpOption.haDumpIncomplete:hover { background: #ffefd2; }
+  .haDumpOption input { width: auto; }
+  .haCompareResults { margin-top: 8px; min-width: 0; }
+  .haComparePages { position: sticky; left: 0; padding: 3px 0; font-size: 12px; }
+  .haCompareTableWrap { overflow: auto; max-height: 600px; background: #fff; border: 1px solid #d8e0e8; }
+  .haCompareTable { width: max-content; min-width: 100%; font-size: 11px; table-layout: auto; }
+  .haCompareTable th { top: 0; z-index: 2; min-width: 0; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+  .haCompareTable td { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+  .haCompareTable td:first-child { min-width: 110px; max-width: 220px; }
+  .haCompareStatusHead { width: 120px; min-width: 120px; max-width: 160px; }
+  .haCompareRegisterHead { width: 70px; min-width: 70px; }
+  .haCompareCsvHead { width: 150px; min-width: 120px; max-width: 200px; }
+  .haCompareDecodingHead { width: 130px; min-width: 110px; max-width: 170px; }
+  .haCompareDeltaHead { width: 95px; min-width: 95px; }
+  .haCompareUnitHead { width: 65px; min-width: 65px; }
+  .haCompareCycleHead { width: 210px; min-width: 210px; max-width: 210px; }
+  .haRelationHead { width: 230px; min-width: 230px; max-width: 230px; }
+  .haCompareActionsHead { width: 75px; min-width: 75px; }
+  .haCompareTable .haWrapCell { min-width: 120px; max-width: 200px; }
+  .haCompareCell { width: 210px; min-width: 180px; max-width: 210px; white-space: normal; overflow-wrap: anywhere; }
+  .haCompareTable .haRelationPass, .haCompareTable .haRelationFail, .haCompareTable .haRelationUnknown { width: 230px; min-width: 180px; max-width: 230px; }
+  .haCompareMissing { color: #9aa7b4; text-align: center; background: #f4f7fa; }
+  .haCompareMulti { display: inline-block; padding: 0 4px; border-radius: 7px; background: #fff0c2; color: #8a5a00; font-size: 10px; }
+  .haCompare-changed { background: #fde2e2; color: #c1121f; font-weight: bold; }
+  .haCompare-variable { background: #fff0c2; color: #8a5a00; font-weight: bold; }
+  .haCompare-stable { background: #d9f2e2; color: #18794e; }
+  .haCompare-partial { background: #d8e4f0; color: #16324f; }
+  .haCompare-single { background: #e4e7eb; color: #5c6b78; }
+  .haRelationList { display: flex; flex-direction: column; gap: 3px; margin: 5px 0; }
+  .haRelationItem { padding: 3px 5px; background: #fff; border: 1px solid #d8e0e8; overflow-wrap: anywhere; }
+  .haRelationItem button { float: right; padding: 0 5px; }
+  .haRelationPass { background: #d9f2e2; color: #18794e; font-weight: bold; }
+  .haRelationFail { background: #fde2e2; color: #c1121f; font-weight: bold; }
+  .haRelationUnknown { background: #fff0c2; color: #8a5a00; font-weight: bold; }
+  .haRelation-passed { color: #18794e; font-weight: bold; }
+  .haRelation-failed { color: #c1121f; font-weight: bold; }
+  .haRelation-unknown { color: #8a5a00; font-weight: bold; }
 </style>
 </head>
 <body>
@@ -182,11 +250,14 @@
   <button id="vRegistres" class="vbtn" onclick="setView('registres')">Registers</button>
   <button id="vHunt" class="vbtn" onclick="setView('hunt')">🎯 Hunt</button>
   <button id="vStats" class="vbtn" onclick="setView('stats')">📊 Stats</button>
+  <button id="vDumps" class="vbtn" onclick="setView('dumps')">📚 Dumps</button>
+  <button id="vTools" class="vbtn" onclick="setView('tools')">🧰 Outils</button>
   <button onclick="page(-1)">◀</button><span id="pageInfo">1</span><button onclick="page(1)">▶</button>
   <button onclick="loadData()">Load</button>
   <button onclick="plotSel()">📈 Plot selection</button>
   <button onclick="regsToHunt()" title="add every register currently shown in the active view (Measurements: registers of the displayed page; Registers/Hunt: all filters applied) to the hunt list">🎯→ Hunt</button>
   <button onclick="regsCopy()" title="copy the registers currently shown in the active view, comma-separated, to the clipboard">📋 Copy</button>
+  <button id="aliveExportBtn" onclick="aliveExport()" title="download a CSV of the live registers currently shown, with their last valid reply and interpreted value">📄 Export vivants</button>
   <label>🔴 Live <input id="pReg" placeholder="6847" size="6"></label>
   <select id="pInt"><option value="500">0.5 s</option><option value="1000" selected>1 s</option><option value="5000">5 s</option><option value="30000">30 s</option><option value="60000">60 s</option></select>
   <button onclick="startPoll()">▶</button>
@@ -204,13 +275,15 @@
     <div id="liveBox" style="display:none; padding:6px; background:#fff7e8; border-top:1px solid #ff9f1c">
       🔴 <b id="liveReg"></b> : <span id="liveVal" style="font-size:1.4em; font-weight:bold">—</span>
       <span id="liveRaw" style="color:#888; font-family:Consolas"></span>
+      <span id="liveHuntAction"></span>
       <button onclick="liveClear()" style="float:right">clear</button>
     </div>
     <div id="huntBox" style="display:none; padding:6px; background:#eefaf0; border-top:1px solid #2a9d3f">
       <b>🎯 Hunt list</b>
       <input id="hReg" placeholder="e.g. 6847, 0081" size="12" title="registers to hunt: 2 or 4 hex digits, comma or space separated; full syntax also accepted (3c20000100 -> 00, 3c2000020007 -> 0007)" onkeydown="if(event.key==='Enter'){huntAdd();}">
       <button onclick="huntAdd()" title="add registers to the hunt list">+ Add</button>
-      <span id="huntChips"></span><br>
+      <div id="huntChips" title="Scroll to see all hunted registers"></div>
+      <label title="For registers without a CSV definition only, interpret every generic value as if the first payload byte were IGN:1. Per-register exceptions are available in Detail; stored measurements are not changed."><input type="checkbox" id="huntIgnoreFirst" onchange="decodeGlobalSet(this.checked)"> Ignorer le 1er octet (sans CSV, comme IGN:1)</label>
       <button id="huntFilterBtn" onclick="huntToggleFilter()" title="when ON, every view (measurements, registers, charts) is restricted to the hunt list"></button>
       <button onclick="huntRefNow()" title="set the current date/time as the moving reference date (Moving since)">📌 Reference = now</button>
       <select id="hInt" title="poll interval on the ebusd bus">
@@ -287,13 +360,44 @@
       <button id="vsMore" type="button" onclick="vsLoad(true)" style="display:none; margin-top:6px">Load older history</button>
     </div>
     <div id="haBox" style="display:none"></div>
+    <div id="dumpsBox" style="display:none"></div>
     <div id="hsplit" title="drag to resize the chart / detail panes"></div>
-    <div id="detail">Click a register for details (formats + IEEE754 float trials).</div>
+    <div id="detail">Click a register for details, or open 🧰 Outils to convert a reply.</div>
   </div>
+</div>
+<div id="toolsBox" style="display:none">
+  <h3>🧰 Convertisseur de types eBUS</h3>
+  <div class="haHelp">Saisir des octets hexadécimaux, puis comparer toutes les interprétations builtin de john30. En mode <b>NN + payload</b>, le premier octet est la longueur NN, par exemple <code>03013403</code>. En mode <b>Payload brut</b>, tous les octets sont des données. L'offset et l'option IGN:1 sont appliqués après retrait de NN ; IGN:1 ajoute 1 à l'offset. <code>XXXX</code> est seulement un repère : remplacer chaque X par un chiffre hexadécimal.</div>
+  <div class="vsControls">
+    <label>Valeur hex <input id="toolHex" value="03013403" size="36" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();toolsConvert();}"></label>
+    <label>Mode <select id="toolMode">
+      <option value="auto">NN + payload (Auto)</option>
+      <option value="payload">Payload brut</option>
+    </select></label>
+    <label>Offset <input id="toolOffset" type="number" min="0" step="1" value="0" size="4"></label>
+    <label title="Ignore le premier octet du payload après retrait de NN et ajoute 1 à l'offset"><input type="checkbox" id="toolIgnoreFirst" onchange="toolsConvert()"> Ignorer le 1er octet du payload (IGN:1)</label>
+    <label title="Longueur globale pour STR, NTS, HEX, IGN et BCD, y compris leurs variantes"><select id="toolLength" onchange="toolsConvert()">
+      <option value="default">Longueur: défaut</option>
+      <option value="*">Longueur: * (reste)</option>
+    </select></label>
+    <label title="Sur Exemple, calcule la longueur restante après offset et IGN:1 sans désactiver IGN"><input type="checkbox" id="toolAutoLength" checked> Ajuster sur Exemple</label>
+    <label title="Filtre uniquement le tableau, sans relancer la conversion"><input type="checkbox" id="toolHideErrors" onchange="toolToggleErrors()"> Masquer les conversions en erreur</label>
+    <label>Convention <select id="toolConvention">
+      <option value="john30">john30 strict</option>
+      <option value="project">Projet (historique)</option>
+    </select></label>
+    <button type="button" onclick="toolsConvert()">Convertir</button>
+  </div>
+  <details class="haHelp" style="margin:4px 0"><summary>Conventions et références john30</summary><div style="padding-top:4px">La longueur globale s’applique à STR, NTS, HEX, IGN et BCD, y compris leurs variantes. <b>*</b> prend tous les octets restants. <b>Ajuster sur Exemple</b> calcule <code>taille NN - offset - IGN:1</code> sans désactiver IGN. La convention john30 affiche <code>-</code> pour les valeurs de remplacement et signale les valeurs invalides. La convention Projet conserve les remplacements bruts et le BCD permissif historiques du viewer. Les diviseurs propres aux champs CSV ne font pas partie du type builtin. Références : <a href="https://github.com/john30/ebusd/wiki/4.3.-Builtin-data-types" target="_blank" rel="noopener">types builtin</a>, <a href="https://github.com/john30/ebusd/blob/master/src/lib/ebus/datatype.cpp" target="_blank" rel="noopener">datatype.cpp</a>, <a href="https://github.com/john30/ebusd/blob/master/src/lib/ebus/test/test_data.cpp" target="_blank" rel="noopener">vecteurs test_data.cpp</a>.</div></details>
+  <div id="toolMeta"></div>
+  <div id="toolStatus" role="status"></div>
+  <div id="toolResults"></div>
 </div>
 <script>
 let rows = [], sortKey = 'register', sortDir = 1, chart = null;
 let view = 'registres', pageIdx = 0; const PAGE = 1000;
+let dumpSessions = [], dumpSelected = '';
+let decodePrefs = { global: false, overrides: {} };
 
 // ---- Data layer: the server queries sqlite and returns JSON ----
 async function api(params) {
@@ -302,6 +406,44 @@ async function api(params) {
   const j = await r.json();
   if (j && j.error) throw new Error(j.error);
   return j;
+}
+
+function decodePrefsApply(payload) {
+  decodePrefs.global = !!(payload && payload.global);
+  decodePrefs.overrides = (payload && payload.overrides) || {};
+  const box = document.getElementById('huntIgnoreFirst');
+  if (box) box.checked = decodePrefs.global;
+}
+async function decodePrefsLoad() {
+  const payload = await api({ view: 'decode_prefs' });
+  decodePrefsApply(payload);
+  return payload;
+}
+async function decodePrefsRefresh(reg) {
+  if (view !== 'stats') await loadData(true);
+  if (view === 'hunt') await huntChartReload();
+  if (dCache && (!reg || dCache.reg === reg)) await detail(dCache.reg, true, false);
+}
+async function decodeGlobalSet(enabled) {
+  try {
+    const payload = await api({ view: 'decode_prefs', global: enabled ? '1' : '0' });
+    decodePrefsApply(payload);
+    await decodePrefsRefresh();
+  } catch (e) {
+    document.getElementById('status').textContent = 'ERROR: ' + e.message;
+    try { await decodePrefsLoad(); } catch (_) {}
+  }
+}
+async function decodeOverrideSet(reg, value) {
+  const ignore = value === 'auto' ? 'auto' : (value ? '1' : '0');
+  try {
+    const payload = await api({ view: 'decode_prefs', reg, ignore });
+    decodePrefsApply(payload);
+    await decodePrefsRefresh(reg);
+  } catch (e) {
+    document.getElementById('status').textContent = 'ERROR: ' + e.message;
+    if (dCache && dCache.reg === reg) await detail(reg, true, true);
+  }
 }
 
 function commonParams() {
@@ -352,6 +494,7 @@ async function init() {
   for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres']])
     document.getElementById(id).classList.toggle('active', view === name);
   try {
+    try { await decodePrefsLoad(); } catch (_) {}
     const s = await api({ view: 'stats' });
     if (!s || !s.length || !s[0].n) {
       document.getElementById('status').textContent = 'Empty database (start the dump and wait for the 1st batch).';
@@ -377,7 +520,7 @@ async function init() {
       const ids = await api({ view: 'csvids' });
       document.getElementById('csvIds').innerHTML = (ids || []).map(r => `<option value="${r.csv_id}">`).join('');
     } catch (e) { /* optional datalist */ }
-    setInterval(() => loadData(true), 30000);   // auto-refresh, filters and page preserved
+    setInterval(() => { if (view !== 'tools') loadData(true); }, 30000);   // auto-refresh, filters and page preserved
     // Enter in any filter field = Load
     document.getElementById('fProbe').addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); probeReg(); }
@@ -499,6 +642,12 @@ function fltActive(f) { return Object.values(f).some(x => Array.isArray(x) ? x.l
 const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
                               .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 let fltPopKey = '';
+function mesSession(m) {
+  const sid = m.dump_session_id || '';
+  if (!sid) return '';
+  const hasCycle = m.cycle_number !== null && m.cycle_number !== undefined && m.cycle_number !== '';
+  return sid + (hasCycle ? ` · cycle ${m.cycle_number}` : '');
+}
 function mesViewOf(m) {   // filterable view of a measurement row (columns as displayed)
   const fmt = document.getElementById('fFmt').value;
   let v = '';
@@ -508,7 +657,8 @@ function mesViewOf(m) {   // filterable view of a measurement row (columns as di
   else v = m.bcd ?? '';
   if (fmt === 'reply') v = m.reply;
   if (fmt === 'auto' && m.val_dec) v = m.val_dec;
-  return { timestamp: m.timestamp, register: m.register, csv_id: m.csv_id || '',
+  return { timestamp: m.timestamp, dump_session_id: mesSession(m),
+           register: m.register, csv_id: m.csv_id || '',
            enum: m.enum || '', value: v, unit: m.unit || '',
            reply: m.reply ?? '', val_mismatch: m.val_mismatch || '' };
 }
@@ -600,23 +750,153 @@ async function setView(v) {
   // default sort per view: latest measurement / register
   if (v === 'mesures') { sortKey = 'timestamp'; sortDir = -1; }
   else if (v === 'registres') { sortKey = 'register'; sortDir = 1; }
-  for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres'], ['vHunt','hunt'], ['vStats','stats']])
+  for (const [id, name] of [['vMesures','mesures'], ['vRegistres','registres'], ['vHunt','hunt'], ['vStats','stats'], ['vDumps','dumps'], ['vTools','tools']])
     document.getElementById(id).classList.toggle('active', view === name);
+  const toolsActive = view === 'tools';
+  document.getElementById('main').style.display = toolsActive ? 'none' : 'flex';
+  document.getElementById('toolsBox').style.display = toolsActive ? 'flex' : 'none';
+  document.getElementById('aliveExportBtn').style.display = view === 'registres' ? '' : 'none';
   document.getElementById('huntBox').style.display = (view === 'hunt') ? 'block' : 'none';
   document.getElementById('huntCharts').style.display = (view === 'hunt' || view === 'stats') ? 'block' : 'none';
   if (view === 'hunt') huntChartSync();
   if (typeof haViewChanged === 'function') haViewChanged(v);
   if (typeof vsViewChanged === 'function') vsViewChanged(v);
+  const dumpsActive = view === 'dumps';
+  document.getElementById('dumpsBox').style.display = dumpsActive ? 'block' : 'none';
+  for (const id of ['chartBox', 'hsplit', 'detail']) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = (dumpsActive || toolsActive) ? 'none' : '';
+  }
+  if (v === 'hunt') { try { await decodePrefsLoad(); } catch (_) {} }
   await loadData();   // register metadata (has_fmt/auto format) must arrive first
   if (view === 'hunt' && v === view) await huntChartReload();
 }
-function page(d) { pageIdx = Math.max(0, pageIdx + d); loadData(true); }
+function page(d) { if (view === 'dumps' || view === 'tools') return; pageIdx = Math.max(0, pageIdx + d); loadData(true); }
 function loadData(keepPage) {
   if (!keepPage) pageIdx = 0;
   if (view === 'mesures') return loadMesures();
   else if (view === 'hunt') return loadHunt();
   else if (view === 'stats') return loadStats();
+  else if (view === 'dumps') return loadDumps();
+  else if (view === 'tools') return loadTools();
   else return loadRegs();
+}
+
+// ---- TOOLS view: pure john30 builtin data-type conversions, no bus or DB ----
+let toolTypes = [], toolResults = [], toolLastData = null;
+for (let size = 1; size <= 31; size++) {
+  const option = document.createElement('option');
+  option.value = String(size);
+  option.textContent = 'Longueur: ' + size + ' octet' + (size > 1 ? 's' : '');
+  document.getElementById('toolLength').appendChild(option);
+}
+async function loadTools() {
+  try {
+    if (!toolTypes.length) {
+      const data = await api({ view: 'datatypes' });
+      toolTypes = data.types || [];
+    }
+  } catch (e) {
+    document.getElementById('toolStatus').textContent = 'ERREUR: ' + e.message;
+    return;
+  }
+  await toolsConvert();
+}
+async function toolsConvert() {
+  const status = document.getElementById('toolStatus');
+  status.style.color = '';
+  status.textContent = 'Conversion...';
+  try {
+    const data = await api({ view: 'convert',
+      hex: document.getElementById('toolHex').value.trim(),
+      mode: document.getElementById('toolMode').value,
+      offset: document.getElementById('toolOffset').value || '0',
+      ignore_first: document.getElementById('toolIgnoreFirst').checked ? '1' : '0',
+      length: document.getElementById('toolLength').value,
+      convention: document.getElementById('toolConvention').value });
+    toolResults = data.results || [];
+    toolLastData = data;
+    document.getElementById('toolMeta').textContent =
+      'NN=' + (data.nn === null ? 'payload brut' : data.nn) +
+      ' | payload=' + (data.payload || '') +
+      ' | offset=' + data.offset + (data.ignore_first ? ' (IGN:1 inclus)' : '') +
+      ' | longueur=' + (data.length === 'default' ? 'défaut' : data.length) +
+      ' | convention=' + data.convention;
+    renderTools(data);
+  } catch (e) {
+    toolResults = [];
+    toolLastData = null;
+    document.getElementById('toolMeta').textContent = '';
+    document.getElementById('toolResults').innerHTML = '';
+    status.style.color = '#c1121f';
+    status.textContent = 'ERREUR: ' + e.message;
+  }
+}
+function toolToggleErrors() {
+  if (toolLastData) renderTools(toolLastData);
+}
+function renderTools(data) {
+  if (!data) return;
+  const errors = toolResults.filter(r => r.error).length;
+  const hideErrors = document.getElementById('toolHideErrors').checked;
+  const visibleResults = hideErrors ? toolResults.filter(r => !r.error) : toolResults;
+  const hidden = toolResults.length - visibleResults.length;
+  const status = document.getElementById('toolStatus');
+  status.style.color = errors ? '#8a5a00' : '#18794e';
+  status.textContent = hideErrors
+    ? visibleResults.length + ' interprétations affichées, ' + hidden + ' masquée' + (hidden === 1 ? '' : 's') +
+      ' (erreur ou longueur insuffisante).'
+    : toolResults.length + ' interprétations, ' + errors + ' avec erreur ou longueur insuffisante.';
+  const customized = data.ignore_first || data.offset > 0 || (data.length || 'default') !== 'default';
+  const rowsHtml = visibleResults.map(r => {
+    const example = r.example;
+    const title = example ? example.origin + (customized
+      ? ' | vecteur source, paramètres courants appliqués'
+      : ' | résultat attendu: ' + example.expected) : 'Aucun exemple';
+    const catalogType = r.catalog_type || r.type;
+    const typeLabel = catalogType === r.type ? r.type : catalogType + ' → ' + r.type;
+    return `<tr class="${r.error ? 'toolInvalid' : ''}">
+      <td><b>${escHtml(typeLabel)}</b></td>
+      <td class="toolDesc">${escHtml(r.description || '')}</td>
+      <td>${escHtml(r.offset ?? '')}</td><td>${escHtml(r.size ?? r.length ?? '')}</td>
+      <td class="toolValue">${escHtml(r.display ?? '')}</td>
+      <td>${escHtml(r.raw_value ?? '')}</td>
+      <td class="toolError">${escHtml(r.error || '')}</td>
+      <td><button type="button" onclick="toolExample('${escHtml(catalogType)}')" title="${escHtml(title)}" ${example ? '' : 'disabled'}>Exemple</button></td>
+    </tr>`;
+  }).join('');
+  document.getElementById('toolResults').innerHTML = `<table>
+    <thead><tr><th>Type</th><th>Description</th><th>Offset</th><th>Taille</th>
+    <th>Valeur</th><th>Valeur brute</th><th>Erreur</th><th>Exemple john30</th></tr></thead>
+    <tbody>${rowsHtml}</tbody></table>`;
+}
+function toolExample(type) {
+  const row = toolResults.find(r => (r.catalog_type || r.type) === type) ||
+    toolTypes.find(r => r.type === type);
+  if (!row || !row.example) return;
+  document.getElementById('toolHex').value = row.example.hex;
+  document.getElementById('toolMode').value = 'auto';
+  document.getElementById('toolOffset').value = '0';
+  document.getElementById('toolConvention').value = 'john30';
+  if (document.getElementById('toolAutoLength').checked) {
+    const bytes = row.example.hex.replace(/\s+/g, '').match(/.{2}/g) || [];
+    const payloadSize = bytes.length ? parseInt(bytes[0], 16) : 0;
+    const ignored = document.getElementById('toolIgnoreFirst').checked ? 1 : 0;
+    const remaining = payloadSize - ignored;   // offset est réinitialisé à zéro
+    document.getElementById('toolLength').value =
+      remaining >= 1 && remaining <= 31 ? String(remaining) : '*';
+  }
+  toolsConvert();   // IGN:1 reste volontairement appliqué
+}
+function toolOpenReply(hex) {
+  document.getElementById('toolHex').value = String(hex || '').replace(/\s+/g, '');
+  document.getElementById('toolMode').value = 'auto';
+  document.getElementById('toolOffset').value = '0';
+  document.getElementById('toolIgnoreFirst').checked = false;
+  document.getElementById('toolLength').value = 'default';
+  document.getElementById('toolAutoLength').checked = true;
+  document.getElementById('toolConvention').value = 'john30';
+  setView('tools');
 }
 
 // ---- STATS view: audit overview + measurements histogram ----
@@ -667,7 +947,9 @@ async function loadStats() {
       row('Defined in CSV but never read', (s.csv_never_read || []).length, 'no measurement: absent from this boiler or outside the audit ranges') +
       row('Hunt list', s.hunt || 0);
     if ((s.csv_never_read || []).length)
-      tb.innerHTML += `<tr><td colspan="2" style="color:#8a94a0; font-style:italic">never read: ${s.csv_never_read.join(', ')}</td></tr>`;
+      tb.innerHTML += `<tr><td colspan="2" style="color:#8a94a0; font-style:italic">never read (🎯 adds one register to Hunt):<br>` +
+        s.csv_never_read.map(reg => `<span style="display:inline-block; white-space:nowrap; margin:2px 5px">${escHtml(reg)} ${huntAddButton(reg, '', 'status')}</span>`).join(' ') +
+        '</td></tr>';
     // 3. distribution charts in the bottom-left area (shared with Hunt)
     statsChartBuild(s);
   } catch (e) {
@@ -798,10 +1080,13 @@ async function loadMesures() {
 
 function renderMesures() {
   document.getElementById('thead').innerHTML =
-    '<tr>' + hTh('timestamp', 'timestamp') + hTh('register', 'reg') + hTh('csv_id', 'csv_id')
+    '<tr><th class="huntAction" title="Add the register to the Hunt list">🎯</th>'
+    + hTh('timestamp', 'timestamp') + hTh('dump_session_id', 'session / cycle')
+    + hTh('register', 'reg') + hTh('csv_id', 'csv_id')
     + hTh('enum', 'enum') + hTh('value', 'value') + hTh('unit', 'unit') + hTh('reply', 'reply')
     + hTh('val_mismatch', 'mismatch') + '</tr>' +
-    '<tr class="fltrow"><th>' + fltInput('timestamp', mFlt, 120) + '</th><th>' + fltInput('register', mFlt, 50) + '</th>' +
+    '<tr class="fltrow"><th class="huntAction"></th><th>' + fltInput('timestamp', mFlt, 120) + '</th>' +
+    '<th>' + fltInput('dump_session_id', mFlt, 150) + '</th><th>' + fltInput('register', mFlt, 50) + '</th>' +
     '<th>' + fltInput('csv_id', mFlt, 110) + '</th><th>' + fltInput('enum', mFlt, 70) + '</th>' +
     '<th>' + fltInput('value', mFlt, 70) + '</th><th>' + fltInput('unit', mFlt, 45) + '</th>' +
     '<th>' + fltInput('reply', mFlt, 90) + '</th><th>' + fltInput('val_mismatch', mFlt, 70) + '</th></tr>';
@@ -815,7 +1100,7 @@ function renderMesures() {
     shown++;
     const tr = document.createElement('tr');
     tr.className = (m.sub ? 'subrow' : '') + (sel.has(m.register) ? ' sel' : '');
-    tr.innerHTML = `<td>${m.timestamp}</td><td>${m.sub ? '' : '<b>'}${m.register}${m.sub ? '' : '</b>'}</td><td>${m.csv_id || ''}</td>
+    tr.innerHTML = `<td class="huntAction">${m.sub ? '' : huntAddButton(m.register, '', 'status')}</td><td>${m.timestamp}</td><td>${escHtml(vw.dump_session_id)}</td><td>${m.sub ? '' : '<b>'}${m.register}${m.sub ? '' : '</b>'}</td><td>${m.csv_id || ''}</td>
       <td>${m.enum || ''}</td><td${m.erreur ? '' : durTitle(v, m.unit)}>${m.erreur ? '<span style="color:#c1121f">⚠ ' + m.erreur + '</span>' : v}</td><td>${m.unit || ''}</td><td>${m.reply ?? ''}</td>
       <td>${m.val_mismatch ? '<span style="color:#b35c00">⚠ ' + m.val_mismatch + '</span>' : ''}</td>`;
     tr.onclick = () => detail(m.register);
@@ -828,6 +1113,77 @@ function renderMesures() {
     + (fltActive(mFlt) ? ` — ${shown} shown (column filter on the current page)` : '');
   fltRefocus();
   fltStickyTop();
+}
+
+// ---- DUMP SESSIONS view: script launches and unitary viewer actions ----
+async function loadDumps() {
+  try {
+    const data = await api({ view: 'dump_sessions' });
+    dumpSessions = data.sessions || [];
+    if (!dumpSessions.some(s => s.id === dumpSelected))
+      dumpSelected = dumpSessions.length ? dumpSessions[0].id : '';
+    renderDumpSessions();
+    if (dumpSelected) await dumpSelect(dumpSelected, false);
+    else document.getElementById('dumpsBox').innerHTML =
+      '<h3>Dump sessions</h3><p>No dump session recorded yet. Script dumps and unitary viewer reads will appear here.</p>';
+  } catch (e) {
+    document.getElementById('status').textContent = 'ERROR: ' + e.message;
+    document.getElementById('dumpsBox').textContent = 'ERROR: ' + e.message;
+  }
+}
+
+function renderDumpSessions() {
+  const headers = ['Launch ID', 'Type', 'Started', 'Ended', 'Status', 'Cycles',
+                   'Planned', 'Read', 'Errors', 'Measures'];
+  document.getElementById('thead').innerHTML =
+    '<tr>' + headers.map(h => `<th>${h}</th>`).join('') + '</tr>';
+  const tb = document.querySelector('#tbl tbody');
+  tb.innerHTML = '';
+  for (const s of dumpSessions) {
+    const tr = document.createElement('tr');
+    if (s.id === dumpSelected) tr.className = 'sel';
+    tr.innerHTML = `<td>${escHtml(s.id)}</td><td><b>${escHtml(s.dump_type)}</b></td>` +
+      `<td>${escHtml(s.started)}</td><td>${escHtml(s.ended || '')}</td>` +
+      `<td>${escHtml(s.status)}</td><td>${s.n_cycles ?? s.cycles ?? 0}</td>` +
+      `<td>${s.registers_planned}</td><td>${s.registers_read}</td>` +
+      `<td>${s.errors}</td><td>${s.n_measures ?? 0}</td>`;
+    tr.onclick = () => dumpSelect(s.id);
+    tb.appendChild(tr);
+  }
+  document.getElementById('pageInfo').textContent = String(dumpSessions.length);
+  document.getElementById('status').textContent =
+    `  ${dumpSessions.length} dump session(s), newest first`;
+}
+
+async function dumpSelect(id, refreshList = true) {
+  dumpSelected = id;
+  if (refreshList) renderDumpSessions();
+  const box = document.getElementById('dumpsBox');
+  if (!box.innerHTML) box.textContent = 'Loading cycles...';
+  try {
+    const data = await api({ view: 'dump_session', id });
+    if (data.error) throw new Error(data.error);
+    if (id !== dumpSelected) return;   // a newer selection won the race
+    renderDumpDetail(data);
+  } catch (e) { box.textContent = 'ERROR: ' + e.message; }
+}
+
+function renderDumpDetail(data) {
+  const s = data.session, cycles = data.cycles || [];
+  const rows = cycles.map(c => `<tr><td><b>${c.cycle_number}</b></td>` +
+    `<td>${escHtml(c.started)}</td><td>${escHtml(c.ended || '')}</td>` +
+    `<td>${escHtml(c.status)}</td><td>${c.registers_planned}</td>` +
+    `<td>${c.registers_read}</td><td>${c.errors}</td><td>${c.n_measures ?? 0}</td></tr>`).join('');
+  document.getElementById('dumpsBox').innerHTML =
+    `<h3>Dump ${escHtml(s.id)}</h3>` +
+    `<div class="dumpMeta"><b>Type:</b> ${escHtml(s.dump_type)} · <b>Status:</b> ${escHtml(s.status)}` +
+    ` · <b>Source:</b> ${escHtml(s.source)}<br><b>Started:</b> ${escHtml(s.started)}` +
+    ` · <b>Ended:</b> ${escHtml(s.ended || 'running')}<br>` +
+    `<b>Options:</b> ${escHtml(s.options || 'none')}` +
+    (s.hunt_run_id ? ` · <b>Advanced hunt run:</b> #${s.hunt_run_id}` : '') + '</div>' +
+    `<h4>Cycles (${cycles.length})</h4><table><thead><tr><th>Cycle</th><th>Started</th>` +
+    '<th>Ended</th><th>Status</th><th>Planned</th><th>Read</th><th>Errors</th><th>Measures</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="8">No cycle recorded.</td></tr>') + '</tbody></table>';
 }
 
 // ---- REGISTERS view ----
@@ -853,10 +1209,12 @@ async function loadRegs() {
 function renderRegs() {
   const huntSelectHead = view === 'hunt' ? '<th class="huntSelect" title="Select registers for a selected poll">☑</th>' : '';
   const huntGraphHead = view === 'hunt' ? '<th class="huntGraph" title="Visible on the hunt charts">📈</th>' : '';
-  const huntActionHead = view === 'hunt' ? '<th class="huntAction" title="Remove from the hunt list">✕</th>' : '';
+  const huntActionHead = view === 'hunt'
+    ? '<th class="huntAction" title="Remove from the hunt list">✕</th>'
+    : '<th class="huntAction" title="Add the register to the Hunt list">🎯</th>';
   const huntSelectFilter = view === 'hunt' ? '<th class="huntSelect"></th>' : '';
   const huntGraphFilter = view === 'hunt' ? '<th class="huntGraph"></th>' : '';
-  const huntActionFilter = view === 'hunt' ? '<th class="huntAction"></th>' : '';
+  const huntActionFilter = '<th class="huntAction"></th>';
   document.getElementById('thead').innerHTML =
     '<tr>' + huntSelectHead + huntGraphHead + huntActionHead + hTh('register', 'reg') + hTh('csv_id', 'csv_id') + hTh('last', 'last measurement')
     + hTh('n', 'n') + hTh('dmax', 'varies')
@@ -896,7 +1254,7 @@ function renderRegs() {
       : '';
     const huntActionCell = view === 'hunt'
       ? `<td class="huntAction">${r.sub ? '' : `<button type="button" class="huntRemoveBtn" title="Remove ${r.register} from the hunt list">✕</button>`}</td>`
-      : '';
+      : `<td class="huntAction">${r.sub ? '' : huntAddButton(r.register, '', 'status')}</td>`;
     const formatCell = view === 'hunt' && !r.sub ? huntFormatCell(r) : (r.fmt_used || r.fmt || '');
     tr.innerHTML = `${huntSelectCell}${huntGraphCell}${huntActionCell}<td class="regCell">${r.sub ? '' : '<b>'}${r.register}${r.sub ? '' : '</b>'}${r.dead && !r.sub ? ' <span class="deadbdg" title="unimplemented: never a real value, ' + r.n_0100 + ' empty (0100) answers">dead</span>' : ''}</td><td>${r.csv_id || ''}</td><td>${(r.last||'').slice(0,19)}</td><td>${r.n}</td>
       <td class="${r.dmax > 1 ? 'bouge' : 'inv'}">${stTxt(r)}</td>
@@ -1024,38 +1382,49 @@ function regsCopy() {
   regsStatus(`📋 ${regs.length} register(s) copied${s.length <= 90 ? ': ' + s : ' (clipboard)'}`);
 }
 
+// ---- CSV export of live registers shown in the Registers view ----
+// "Live" keeps the viewer's existing meaning: at least one real value reply,
+// not the single-register Live polling mode. The date, reply, type and value
+// all come from the same last valid measurement. Semicolons + UTF-8 BOM make
+// the file open directly in French Excel; quoting preserves commas and line breaks.
+function aliveCsvCell(value) {
+  const s = String(value ?? '');
+  return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function aliveCsv(list) {
+  const headers = ['registre', 'id csv', 'derniere mesure', 'dernier reply',
+                   'type si connu', 'derniere valeur interpretee'];
+  const lines = [headers].concat(list.map(r => [
+    r.register, r.csv_id || '', r.last_value_ts || '', r.last_reply || '',
+    r.last_type || '', r.last_val ?? ''
+  ]));
+  return '\ufeff' + lines.map(line => line.map(aliveCsvCell).join(';')).join('\r\n');
+}
+function aliveExport() {
+  if (view !== 'registres') { regsStatus('Ouvrez la vue Registers pour exporter les registres vivants.'); return; }
+  const alive = regsShown().filter(r => (r.n_val || 0) > 0);
+  if (!alive.length) { regsStatus('Aucun registre vivant à exporter (filtres ?).'); return; }
+  if (alive.some(r => r.last_reply === undefined || r.last_value_ts === undefined)) {
+    regsStatus('⚠ Redémarrez le viewer pour charger les champs nécessaires à cet export.');
+    return;
+  }
+  const now = new Date(), pad = n => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const blob = new Blob([aliveCsv(alive)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `registres_vivants_${stamp}.csv`;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  regsStatus(`📄 ${alive.length} registre(s) vivant(s) exporté(s) en CSV.`);
+}
+
 // ---- Live polling of a register via /poll (direct ebusd) ----
 let pollTimer = null, liveChart = null, liveData = null, pollReg = '';
-function decodeReply(hex) {
-  const h = (hex.split(/\s+/)[0] || '');
-  const o = { nn:'', ign:'', uch:'', uch_signed:'', bcd:'',
-    uin_le:'', uin_le_div10:'', sin_le:'', sin_le_div10:'',
-    uin_be:'', uin_be_div10:'', uin3_le:'', uin3_le_div10:'' };
-  if (!/^[0-9a-f]+$/.test(h) || h.length < 4) return o;
-  const b = []; for (let i = 0; i < h.length; i += 2) b.push(parseInt(h.substr(i,2),16));
-  o.nn = b[0]; if (b.length < b[0] + 1) return o;
-  if (b[0] < 1) return o;
-  o.ign = b[1];
-  const d = b.slice(1, b[0] + 1);
-  if (d.length >= 1) {
-    o.uch = d[0];
-    o.uch_signed = d[0] > 127 ? d[0] - 256 : d[0];
-  }
-  if (d.length >= 3) {
-    const u = d[1] + d[2] * 256;
-    o.uin_le = u; o.uin_le_div10 = (u / 10).toString();
-    const s = u > 32767 ? u - 65536 : u;
-    o.sin_le = s; o.sin_le_div10 = (s / 10).toString();
-    const be = d[1] * 256 + d[2];
-    o.uin_be = be; o.uin_be_div10 = (be / 10).toString();
-  }
-  if (d.length >= 4) {
-    const u3 = d[1] + d[2] * 256 + d[3] * 65536;
-    o.uin3_le = u3; o.uin3_le_div10 = (u3 / 10).toString();
-  }
-  if (d.length >= 2 && d.every(x => (x >> 4) <= 9 && (x & 15) <= 9)) o.bcd = parseInt(d.map(x => x.toString().padStart(2,'0')).join(''));
-  return o;
-}
 function validReg(r) {
   return /^(?:[0-9a-f]{2}|[0-9a-f]{4})$/.test(String(r || '').trim().toLowerCase());
 }
@@ -1078,7 +1447,7 @@ async function pollOnce() {
       v = r.value !== null && r.value !== undefined && r.value !== '' ? r.value : '?';
       y = typeof r.num === 'number' ? r.num : NaN;   // text fields never become fake numeric points
     } else {
-      const d = decodeReply(txt);
+      const d = (r && r.generic) || {};
       // first non-empty generic value (0 is a real value, not a fallback)
       v = [d.uin_le_div10, d.uch, d.bcd].find(x => x !== '' && x !== undefined && x !== null) ?? '?';
       y = parseFloat(v);
@@ -1099,6 +1468,7 @@ function startPoll() {
   if (!validReg(pollReg)) { document.getElementById('detail').textContent = 'Invalid live register (2 or 4 hex digits).'; return; }
   document.getElementById('liveBox').style.display = 'block';
   document.getElementById('liveReg').textContent = '0x' + pollReg;
+  document.getElementById('liveHuntAction').innerHTML = huntAddButton(pollReg, 'Hunt', 'status');
   liveData = [];
   if (liveChart) liveChart.destroy();
   liveChart = new Chart(document.getElementById('chart'), {
@@ -1111,7 +1481,11 @@ function startPoll() {
   pollTimer = setInterval(pollOnce, parseInt(document.getElementById('pInt').value));
 }
 function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
-function liveClear() { if (liveData) liveData.length = 0; if (liveChart) liveChart.update('none'); }
+function liveClear() {
+  if (liveData) liveData.length = 0;
+  if (liveChart) liveChart.update('none');
+  document.getElementById('liveHuntAction').innerHTML = '';
+}
 
 // ---- HUNT mode: track a list of registers (dedicated tab) ----
 // Canonical form everywhere: lowercase, valid 2/4-digit register, no duplicate.
@@ -1249,7 +1623,81 @@ function huntRenderChips() {
   b.textContent = 'Filter all views: ' + (huntFilter ? 'ON' : 'OFF');
   b.style.background = huntFilter ? '#2a9d3f' : '';
   b.style.color = huntFilter ? '#fff' : '';
+  huntSyncAddButtons();
 }
+
+// One shared single-register action for every view. SQLite remains the source
+// of truth; the browser cache is updated only after the API call succeeds.
+const huntAddPending = new Set();
+
+function huntAddButton(reg, label = 'Hunt', statusId = 'status') {
+  const id = huntUnique([reg])[0];
+  if (!id) return '';
+  const status = ['status', 'vsStatus', 'haMessage'].includes(statusId) ? statusId : 'status';
+  const textLabel = String(label || '');
+  const pending = huntAddPending.has(id), inHunt = huntList.includes(id);
+  const text = (pending ? '…' : inHunt ? '✓' : '🎯') + (textLabel ? ' ' + textLabel : '');
+  const title = pending ? `Adding ${id} to the Hunt list...`
+    : inHunt ? `${id} is already in the Hunt list` : `Add ${id} to the Hunt list`;
+  return `<button type="button" class="huntAddBtn${inHunt ? ' is-in' : ''}" data-hunt-reg="${id}" data-hunt-label="${escHtml(textLabel)}" data-hunt-status="${status}" title="${escHtml(title)}" ${pending || inHunt ? 'disabled' : ''} onclick="huntAddFromView('${id}',this,event)" ondblclick="event.stopPropagation()">${escHtml(text)}</button>`;
+}
+
+function huntSyncAddButtons() {
+  for (const b of document.querySelectorAll('button[data-hunt-reg]')) {
+    const reg = b.dataset.huntReg, label = b.dataset.huntLabel || '';
+    const pending = huntAddPending.has(reg), inHunt = huntList.includes(reg);
+    b.disabled = pending || inHunt;
+    b.classList.toggle('is-in', inHunt);
+    b.textContent = (pending ? '…' : inHunt ? '✓' : '🎯') + (label ? ' ' + label : '');
+    b.title = pending ? `Adding ${reg} to the Hunt list...`
+      : inHunt ? `${reg} is already in the Hunt list` : `Add ${reg} to the Hunt list`;
+  }
+}
+
+function huntAddNotice(statusId, message, error) {
+  const el = document.getElementById(statusId) || document.getElementById('status');
+  if (!el) return;
+  el.textContent = message;
+  el.style.color = error ? '#c1121f' : '#16324f';
+}
+
+async function huntAddRegister(reg, refresh = true) {
+  const id = huntUnique([reg])[0];
+  if (!id) throw new Error('Invalid register: expected 2 or 4 hexadecimal digits.');
+  const server = await api({ view: 'hunt_add', reg: id });
+  const added = !huntList.includes(id);
+  huntList = huntUnique([...huntList, ...(Array.isArray(server) ? server : []), id]);
+  huntGraphHidden = huntGraphHidden.filter(r => r !== id);
+  huntSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips();
+  if (refresh) {
+    if (view === 'hunt') await loadHunt();
+    await huntChartReload();
+  }
+  return { reg: id, added };
+}
+
+async function huntAddFromView(reg, button, event, statusId) {
+  if (event) { event.preventDefault(); event.stopPropagation(); }
+  const id = huntUnique([reg])[0];
+  if (!id || huntAddPending.has(id)) return null;
+  const target = statusId || (button && button.dataset.huntStatus) || 'status';
+  huntAddPending.add(id);
+  huntSyncAddButtons();
+  try {
+    const result = await huntAddRegister(id);
+    huntAddNotice(target, result.added
+      ? `🎯 ${id} added to the Hunt list (${huntList.length} total).`
+      : `🎯 ${id} is already in the Hunt list.`, false);
+    return result;
+  } catch (e) {
+    huntAddNotice(target, `ERROR adding ${id} to Hunt: ${e.message}`, true);
+    return null;
+  } finally {
+    huntAddPending.delete(id);
+    huntSyncAddButtons();
+  }
+}
+
 async function huntAdd() {
   const el = document.getElementById('hReg');
   const added = [];
@@ -1533,38 +1981,60 @@ async function huntChartReload(onlyReg) {
   huntChartBuild();
 }
 
-// Hunt poll: query all or selected hunted registers on the bus (sequential,
-// ebusd answers in order), record each answer (view=read inserts like queryBus)
-async function huntPollOnce(regs) {
+// Hunt poll: one round = one unitary session + one cycle. Registers remain
+// sequential so ebusd answers stay ordered and the progress bar stays live.
+async function huntPollOnce(regs, once = false) {
+  const selected = Array.isArray(regs) || Array.isArray(huntPollList);
   const targets = (Array.isArray(regs) ? regs : (huntPollList || huntList))
     .filter(r => huntList.includes(r));
   if (!targets.length) { if (huntTimer) huntStop(); return; }
   huntProg(0, targets.length);   // cycle progress: reset to zero on every new cycle
+  const intervalEl = document.getElementById('hInt');
+  const maximumEl = document.getElementById('hMax');
+  let unit;
+  try {
+    unit = await api({ view: 'dump_unit_start', planned: targets.length,
+      once: once ? '1' : '0', interval: intervalEl ? intervalEl.value : '0',
+      maximum: maximumEl ? maximumEl.value : '0', scope: selected ? 'selected' : 'all' });
+  } catch (e) {
+    document.getElementById('status').textContent = 'Hunt session error: ' + e.message;
+    return;
+  }
   let done = 0;
-  for (const reg of targets) {
-    if (!huntData[reg]) huntData[reg] = [];
+  try {
+    for (const reg of targets) {
+      if (!huntData[reg]) huntData[reg] = [];
+      try {
+        const r = await api({ view: 'read', reg,
+          dump_session_id: unit.dump_session_id, dump_cycle_id: unit.dump_cycle_id });
+        const txt = (r && r.resp) || '';
+        if (!txt.startsWith('ERR')) {
+          let y;
+          const col = (huntInfo[reg] || {}).col || huntCol(reg);
+          if (r.configured && col === 'dec') {
+            y = typeof r.num === 'number' ? r.num : NaN;   // text/timer values stay out of numeric charts
+          } else {
+            // Live points must use the same raw format as the loaded history.
+            const d = (r && r.generic) || {};
+            y = parseFloat(d[col]);
+          }
+          if (isFinite(y)) {
+            const now = new Date();
+            huntData[reg].push({ x: now.getTime(), y, ts: tsFmt(now), reg });   // ms number: parsing:false expects the raw format, not a Date object
+            if (huntData[reg].length > 2000) huntData[reg].shift();
+          }
+        }
+      } catch (e) { /* bus error on this register: skip it, finish counts it as error */ }
+      done++;
+      huntProg(done, targets.length);
+    }
+  } finally {
     try {
-      const r = await api({ view: 'read', reg });
-      const txt = (r && r.resp) || '';
-      if (!txt.startsWith('ERR')) {
-        let y;
-        const col = (huntInfo[reg] || {}).col || huntCol(reg);
-        if (r.configured && col === 'dec') {
-          y = typeof r.num === 'number' ? r.num : NaN;   // text/timer values stay out of numeric charts
-        } else {
-          // Live points must use the same raw format as the loaded history.
-          const d = decodeReply(txt);
-          y = parseFloat(d[col]);
-        }
-        if (isFinite(y)) {
-          const now = new Date();
-          huntData[reg].push({ x: now.getTime(), y, ts: tsFmt(now), reg });   // ms number: parsing:false expects the raw format, not a Date object
-          if (huntData[reg].length > 2000) huntData[reg].shift();
-        }
-      }
-    } catch (e) { /* bus error on this register: skip this round */ }
-    done++;
-    huntProg(done, targets.length);
+      await api({ view: 'dump_unit_finish',
+        dump_session_id: unit.dump_session_id, dump_cycle_id: unit.dump_cycle_id });
+    } catch (e) {
+      document.getElementById('status').textContent = 'Hunt session close error: ' + e.message;
+    }
   }
   if (huntCharts.length) huntChartSync();
   huntStateUpdate();   // countdown of the "N:NN left" badge
@@ -1729,15 +2199,13 @@ function vsRenderResults() {
     + '<th>Encoding</th><th>Raw</th><th>Value</th><th>Unit</th><th>Reply</th><th>Actions</th></tr></thead><tbody>'
     + vsState.results.map((m, i) => {
       const plotCol = vsPlotColumn(m);
-      const inHunt = huntList.includes(m.register);
       const field = (m.csv_id || '') + (m.field ? ' · ' + m.field : '');
       return '<tr><td><b>' + vsEsc(m.register) + '</b></td><td class="vsWrap">' + vsEsc(field)
         + '</td><td>' + vsEsc(m.timestamp) + '</td><td>' + vsEsc(m.format)
         + (m.source === 'csv' ? ' (CSV)' : '') + '</td><td>' + vsEsc(m.raw)
         + '</td><td><b>' + vsEsc(m.display) + '</b></td><td>' + vsEsc(m.unit)
         + '</td><td class="vsWrap">' + vsEsc(m.reply) + '</td><td class="vsActions">'
-        + '<button type="button" data-vs-action="hunt" data-vs-index="' + i + '"'
-        + (inHunt ? ' disabled' : '') + '>' + (inHunt ? '✓ Hunt' : '+ Hunt') + '</button>'
+        + huntAddButton(m.register, 'Hunt', 'vsStatus')
         + '<button type="button" data-vs-action="plot" data-vs-index="' + i + '"'
         + (plotCol ? ' title="Plot with ' + vsEsc(plotCol) + '"' : ' disabled title="No separate series for this CSV interpretation"')
         + '>📈</button>'
@@ -1749,27 +2217,13 @@ function vsRenderResults() {
     if (!b || b.disabled) return;
     const i = Number(b.dataset.vsIndex), m = vsState.results[i];
     if (!m) return;
-    if (b.dataset.vsAction === 'hunt') vsAddHunt(m.register);
-    else if (b.dataset.vsAction === 'plot') vsPlot(i);
+    if (b.dataset.vsAction === 'plot') vsPlot(i);
     else if (b.dataset.vsAction === 'detail') vsOpenDetail(m.register);
   };
   vsUpdateButtons();
 }
 async function vsAddHunt(reg) {
-  if (vsState.busy || huntList.includes(reg)) return;
-  vsState.busy = true; vsUpdateButtons();
-  let notice = '';
-  try {
-    await api({ view: 'hunt_add', reg });
-    huntList = huntUnique([...huntList, reg]);
-    huntGraphHidden = huntGraphHidden.filter(r => r !== reg);
-    huntSave(); huntGraphSave(); huntSelectionStatus(); huntRenderChips();
-    if (view === 'hunt') await loadHunt();
-    await huntChartReload();
-    notice = reg + ' added to Hunt and its history chart was reloaded.';
-  } catch (e) { notice = 'ERROR adding ' + reg + ': ' + e.message; }
-  finally { vsState.busy = false; vsRenderResults(); }
-  if (notice) document.getElementById('vsStatus').textContent = notice;
+  return huntAddFromView(reg, null, null, 'vsStatus');
 }
 async function vsPlot(i) {
   const m = vsState.results[i];
@@ -1827,7 +2281,7 @@ function huntOnce(regs) {
   }
   for (const r of targets) if (!huntData[r]) huntData[r] = [];
   huntChartBuild();
-  huntPollOnce(targets);   // single round: no huntTimer, the state badge stays "stopped"
+  huntPollOnce(targets, true);   // one hunt_once session, no periodic timer
 }
 // Direct probe: 2/4 hex digits = standard read (decoded + history), otherwise raw hex command
 async function probeReg() {
@@ -2166,12 +2620,88 @@ function dRenderChips() {
     `<span class="chip">${f.c} ${opLabels[f.o]}${f.v ? ' ' + f.v : ''}` +
     `<a href="#" onclick="dDelFilter(${i});return false">✕</a></span>`).join('');
 }
+// Copy a detail table as TSV: headers and tab-separated cells paste directly
+// into Excel, LibreOffice and Google Sheets. Colspan cells are padded so every
+// exported row keeps the same number of columns as the visible table.
+function dTableTsv(table) {
+  const rows = Array.from(table.rows);
+  const width = rows.reduce((n, row) => Math.max(n,
+    Array.from(row.cells).reduce((sum, cell) => sum + (cell.colSpan || 1), 0)), 0);
+  return rows.map(row => {
+    const cells = [];
+    for (const cell of Array.from(row.cells)) {
+      let text = (cell.innerText || cell.textContent || '').replace(/[\t\r\n]+/g, ' ').trim();
+      if (cell.tagName === 'TH') text = text.replace(/^[▲▼]\s*/, '');   // sort indicator is not part of the header
+      cells.push(text);
+      for (let i = 1; i < (cell.colSpan || 1); i++) cells.push('');
+    }
+    while (cells.length < width) cells.push('');
+    return cells.join('\t');
+  }).join('\r\n');
+}
+async function dWriteClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(text); return; } catch (e) { /* fall back for http:// viewer */ }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } finally { document.body.removeChild(ta); }
+  if (!copied) throw new Error('Clipboard unavailable');
+}
+async function dCopyTable(id, button) {
+  const table = document.getElementById(id);
+  const status = document.getElementById('dCopyStatus');
+  const show = (message, error) => {
+    if (!status) return;
+    status.textContent = message;
+    status.style.color = error ? '#c1121f' : '#18794e';
+  };
+  if (!table || !table.rows.length) { show('Aucun tableau à copier.', true); return; }
+  try {
+    await dWriteClipboard(dTableTsv(table));
+    show(`✓ ${table.rows.length - 1} ligne(s) copiée(s) au format TSV, avec en-têtes.`);
+    if (button) {
+      const oldLabel = button.textContent;
+      button.textContent = '✓ Copié';
+      setTimeout(() => { if (document.body.contains(button)) button.textContent = oldLabel; }, 1500);
+    }
+  } catch (e) {
+    show('ERREUR: copie impossible: ' + e.message, true);
+    if (button) {
+      const oldLabel = button.textContent;
+      button.textContent = '✗ Échec';
+      setTimeout(() => { if (document.body.contains(button)) button.textContent = oldLabel; }, 2000);
+    }
+  }
+}
+
+function decodeDetailControl(reg, d) {
+  if (d.has_csv_definition) {
+    return '<span style="color:#666">Définition CSV active : le décodage IGN:1 générique ne s’applique pas.</span>';
+  }
+  const override = d.ignore_override;
+  const automatic = override === null || override === undefined;
+  const source = automatic
+    ? `Auto : réglage global ${d.global_ignore_first ? 'activé' : 'désactivé'}`
+    : 'Exception locale à ce registre';
+  return `<label title="Interpret all generic columns as if the first payload byte were IGN:1; stored measurements are not changed"><input type="checkbox" id="dIgnoreFirst" ${d.ignore_first ? 'checked' : ''} onchange="decodeOverrideSet('${reg}',this.checked)"> Ignorer le 1er octet (comme IGN:1)</label>`
+    + ` <span style="color:#666">${source}</span>`
+    + (automatic ? '' : ` <button type="button" onclick="decodeOverrideSet('${reg}','auto')" title="Follow the global Hunt setting again">Auto</button>`);
+}
+
 function renderDetail() {
   const { reg, d } = dCache;
   let ms = (d.rows || []).slice();
   if (!ms.length) {
     document.getElementById('detail').innerHTML =
-      `<b>Register ${reg}</b> — no measurement` + (dFlts.length ? ' matches the current filters.' : ' found.');
+      `<b>Register ${reg}</b> — no measurement` + (dFlts.length ? ' matches the current filters.' : ' found.') +
+      `<br>${decodeDetailControl(reg, d)}<br>${huntAddButton(reg, 'Add to Hunt', 'status')}`;
     dRenderChips();
     return;
   }
@@ -2181,12 +2711,15 @@ function renderDetail() {
   let html = `<b>Register ${reg}</b> ${last.csv_id ? '<span class="tag">'+last.csv_id+'</span>' : ''} — <b>${d.n} measurements in total</b>` +
       (dFlts.length && d.nall > d.n ? ` <span style="color:#b45309">(filtered from ${d.nall})</span>` : '') +
       `, page ${dOff + 1}/${pages}
+      ${huntAddButton(reg, 'Add to Hunt', 'status')}
       <button onclick="queryBus('${reg}')" style="padding:2px 10px">📡 Query ebusd</button>
       <button onclick="detail('${reg}', true, false, true)" style="padding:2px 10px" title="Reload the CSV configuration and recalculate values from stored replies; no database write">🔄 Recalculate</button>
       <button id="recalcSaveBtn" onclick="recalcSave('${reg}')" style="padding:2px 10px" title="Reload CSV, back up changed rows, then update stored decoded columns from replies" ${dSaving ? 'disabled' : ''}>💾 Recalculate &amp; save</button>
       <button onclick="plotOne('${reg}')" style="padding:2px 10px" title="plot this register on the chart">📈 Plot</button>
       <button onclick="dToggleFilterForm()" title="Excel-like value filter on the history columns">🔍 Filter</button>
-      <span id="busResult" style="font-family:Consolas">${d.reloaded ? '<span style="color:#18794e">✓ CSV reloaded; values recalculated from stored replies (database unchanged).</span>' : ''}</span><br>`;
+      <span id="busResult" style="font-family:Consolas">${d.reloaded ? '<span style="color:#18794e">✓ CSV reloaded; values recalculated from stored replies (database unchanged).</span>' : ''}</span><br>
+      ${decodeDetailControl(reg, d)}
+      <span id="dCopyStatus" style="font-family:Consolas; margin-left:8px"></span><br>`;
     // value filter form + active filter chips (same operators as the main view)
     html += `<span id="dFilterForm" style="display:${dFltOpen ? 'inline' : 'none'}">
       <select id="dNfCol">
@@ -2196,7 +2729,7 @@ function renderDetail() {
         <option value="uin_le">uin_le</option><option value="uin_le_div10">uin_le /10</option>
         <option value="sin_le">sin_le</option><option value="sin_le_div10">sin_le /10</option>
         <option value="uin_be">uin_be</option><option value="uin_be_div10">uin_be /10</option>
-        <option value="uin3_le">uin3_le</option><option value="uin3_le_div10">uin3_le /10</option>
+        <option value="sin_be">sin_be</option><option value="sin_be_div10">sin_be /10</option>
       </select>
       <select id="dNfOp">
         <option value="eq">=</option><option value="ne">≠</option>
@@ -2210,7 +2743,8 @@ function renderDetail() {
     <span id="dChips"></span><br>`;
     // Field definitions from the config CSV, with per-field value and unit
     if (d.fields && d.fields.length) {
-      html += '<table><tr><th>field</th><th>type</th><th>divider</th><th>decoded value</th><th>unit</th></tr>';
+      html += '<div style="margin:4px 0"><button type="button" onclick="dCopyTable(\'dFieldsTable\', this)" style="padding:2px 10px" title="Copy the field table with headers as tab-separated values, ready to paste into Excel">📋 Copier les champs</button></div>';
+      html += '<table id="dFieldsTable"><tr><th>field</th><th>type</th><th>divider</th><th>decoded value</th><th>unit</th></tr>';
       d.fields.forEach((f, i) => {
         if (f.name && f.name.startsWith('_')) return;   // link fields: not displayed
         const v = (f.value === null || f.value === undefined) ? '' :
@@ -2224,21 +2758,22 @@ function renderDetail() {
     }
     // history table: clickable headers sort the current page
     const th = k => `<th onclick="dSort('${k}')" title="click to sort">${k === dSortKey ? (dSortDir > 0 ? '▲ ' : '▼ ') : ''}`;
-    html += '<table><tr>' + th('timestamp') + 'timestamp</th>' + th('val_dec') + 'decoded value</th><th>unit</th>'
+    html += '<div style="margin:4px 0"><button type="button" onclick="dCopyTable(\'dHistoryTable\', this)" style="padding:2px 10px" title="Copy the current history page with headers as tab-separated values, ready to paste into Excel">📋 Copier la page</button> <span style="color:#666">TSV avec en-têtes, pour Excel</span></div>';
+    html += '<table id="dHistoryTable"><tr>' + th('timestamp') + 'timestamp</th>' + th('val_dec') + 'decoded value</th><th>unit</th>'
       + th('reply') + 'reply</th>' + th('uch') + 'uch</th>' + th('uch_signed') + 'uch±</th>' + th('bcd') + 'bcd</th>'
-      + th('uin_le') + 'uin_le</th>' + th('uin_le_div10') + '/10</th>'
-      + th('sin_le') + 'sin_le</th>' + th('sin_le_div10') + 'sin/10</th>'
-      + th('uin_be') + 'be</th>' + th('uin_be_div10') + 'be/10</th>'
-      + th('uin3_le') + 'uin3</th>' + th('uin3_le_div10') + 'uin3/10</th></tr>';
+      + th('uin_le') + 'uin_le</th>' + th('uin_le_div10') + 'uin_le/10</th>'
+      + th('sin_le') + 'sin_le</th>' + th('sin_le_div10') + 'sin_le/10</th>'
+      + th('uin_be') + 'uin_be</th>' + th('uin_be_div10') + 'uin_be/10</th>'
+      + th('sin_be') + 'sin_be</th>' + th('sin_be_div10') + 'sin_be/10</th></tr>';
     for (const m of ms) {
       html += `<tr><td>${m.timestamp}</td><td${durTitle(m.val_dec, m.unit)}><b>${m.val_dec ?? ''}</b></td><td>${m.unit ?? ''}</td><td>${m.reply ?? ''}</td><td>${m.uch ?? ''}</td><td>${m.uch_signed ?? ''}</td><td>${m.bcd ?? ''}</td>
-      <td>${m.uin_le ?? ''}</td><td>${m.uin_le_div10 ?? ''}</td><td>${m.sin_le ?? ''}</td><td>${m.sin_le_div10 ?? ''}</td><td>${m.uin_be ?? ''}</td><td>${m.uin_be_div10 ?? ''}</td><td>${m.uin3_le ?? ''}</td><td>${m.uin3_le_div10 ?? ''}</td></tr>`;
+      <td>${m.uin_le ?? ''}</td><td>${m.uin_le_div10 ?? ''}</td><td>${m.sin_le ?? ''}</td><td>${m.sin_le_div10 ?? ''}</td><td>${m.uin_be ?? ''}</td><td>${m.uin_be_div10 ?? ''}</td><td>${m.sin_be ?? ''}</td><td>${m.sin_be_div10 ?? ''}</td></tr>`;
       // one row per sub-element, attached to the same measurement
       for (const s of (m._subs || [])) {
         const sv = (s.value === null || s.value === undefined) ? '' :
           (typeof s.value === 'number' ? (s.value % 1 ? s.value.toFixed(2).replace(/0+$/,'').replace(/\.$/,'') : s.value) : s.value);
         const svu = sv !== '' && s.unit ? `${sv} ${s.unit}` : sv;
-        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="12" style="color:#999">sub-value of the ${m.timestamp} measurement</td></tr>`;
+        html += `<tr style="background:#f6f6f4"><td style="padding-left:24px">↳ ${s.name}</td><td><b>${svu}</b></td><td>${s.unit || ''}</td><td>${s.typ || ''}</td><td colspan="11" style="color:#999">sub-value of the ${m.timestamp} measurement</td></tr>`;
       }
     }
     html += '</table>';
@@ -2246,23 +2781,9 @@ function renderDetail() {
     html += `<div style="margin-top:4px"><button onclick="dPage(-1)" style="padding:2px 10px" ${dOff === 0 ? 'disabled' : ''}>◀</button>
       <span> ${dOff + 1}/${pages} </span>
       <button onclick="dPage(1)" style="padding:2px 10px" ${dOff >= pages - 1 ? 'disabled' : ''}>▶</button></div>`;
-    const fl = tryFloat(last.reply);
-    if (fl) html += `<br><b>IEEE754 float trials</b> (4-byte payload after nn+ign): LE = ${fl.le} | BE = ${fl.be}
-      ${fl.okLe ? '→ LE plausible (reasonable value)' : ''} ${fl.okBe ? '→ BE plausible' : ''}`;
+    if (last.reply) html += `<br><button type="button" onclick="toolOpenReply('${last.reply}')" style="padding:2px 10px">🧰 Ouvrir ce reply dans Outils</button>`;
     document.getElementById('detail').innerHTML = html;
     dRenderChips();   // chips are outside the rebuilt innerHTML cache
-}
-function tryFloat(hex) {
-  const h = (hex ?? '').split(/\s+/)[0] || '';
-  if (!/^[0-9a-f]+$/.test(h) || h.length < 16 || (h.length % 4)) return null;
-  const b = [];
-  for (let i = 2; i < h.length; i += 2) b.push(parseInt(h.substr(i,2),16));
-  const payload = b.slice(2);
-  if (payload.length < 4) return null;
-  const be = new DataView(new Uint8Array(payload.slice(0,4)).buffer).getFloat32(0);
-  const le = new DataView(new Uint8Array(payload.slice(0,4).reverse()).buffer).getFloat32(0);
-  const ok = v => isFinite(v) && Math.abs(v) > 0.001 && Math.abs(v) < 1e6;
-  return { le: le.toFixed(3), be: be.toFixed(3), okLe: ok(le), okBe: ok(be) };
 }
 
 // ---- Chart of the selected registers ----
