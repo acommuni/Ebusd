@@ -1,20 +1,16 @@
 # type (r[1-9];w;u),circuit,name,comment,QQ,ZZ,PBSB,ID,field1,part (m/s),type / templates,divider / values,unit,comment,field2,part (m/s),type / templates,divider / values,unit,comment,field3,part (m/s),type / templates,divider / values,unit,comment,field4,part (m/s),type / templates,divider / values,unit,comment,field5,part (m/s),type / templates,divider / values,unit,comment,field6,part (m/s),type / templates,divider / values,unit,comment,field7,part (m/s),type / templates,divider / values,unit,comment
 # Explicit read queries,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-## Misc,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,heating_flame,Heating in progress,,3c,2000,0c19,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,ignition_cycles,Number of ignition cycles,,3c,2000,42d8,,s,IGN:1,,,,,s,UIN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,fan_speed,Fan speed,,3c,2000,4013,,s,IGN:1,,,,,s,UIN,,rpm,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,flame_active,Flame active,,3c,2000,0e11,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r9,boiler,error_slot_9,Error Slot 9 (last error),,3c,2002,0400,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_8,Error Slot 8,,3c,2002,0401,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_7,Error Slot 7,,3c,2002,0402,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_6,Error Slot 6,,3c,2002,0403,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_5,Error Slot 5,,3c,2002,0404,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_4,Error Slot 4,,3c,2002,0405,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_3,Error Slot 3,,3c,2002,0406,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_2,Error Slot 2,,3c,2002,0407,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_1,Error Slot 1,,3c,2002,0408,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
-#r9,boiler,error_slot_0,Error Slot 0,,3c,2002,0409,,s,error_code,,,7 first bits of byte,zone,s,BI0:7,,,,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+## Errors,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r9,boiler,error_slot_9,Error Slot 9 (last error),,3c,2002,0400,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_8,Error Slot 8,,3c,2002,0401,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_7,Error Slot 7,,3c,2002,0402,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_6,Error Slot 6,,3c,2002,0403,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_5,Error Slot 5,,3c,2002,0404,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_4,Error Slot 4,,3c,2002,0405,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_3,Error Slot 3,,3c,2002,0406,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_2,Error Slot 2,,3c,2002,0407,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_1,Error Slot 1,,3c,2002,0408,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
+#r9,boiler,error_slot_0,Error Slot 0,,3c,2002,0409,,s,error_code,,,,zone,s,BI0:7,,,7 first bits of byte,,s,IGN:2,,,Date: YY/MM/DD,year,s,UCH,,,,month,s,UCH,,,,day,s,UCH,,,,time,s,HTM,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ## DHW settings,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r1,dhw,dhw_status,DHW heating status,,3c,2000,0220,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -24,6 +20,11 @@ r3,dhw,dhw_target_temp,DHW target temp,,3c,2000,6126,,s,IGN:1,,,,,s,SIN,10,°C,,
 r1,dhw,dhw_comfort_mode_status,DHW comfort mode,,3c,2000,c028,,s,IGN:1,,,,dhw_comfort_mode,s,dhw_comfort_mode,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,dhw,celectic_status,Celectic status,,3c,2000,0f20,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,dhw,dhw_withdrawal,DHW withdrawal,,3c,2000,0011,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,dhw,dhw_start_delay,DHW start-up delay ,,3c,2000,c327,,s,IGN:1,,,,,s,UCH,10,s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,dhw,dhw_delay_before_heating_mode_return,DHW delay before heating mode return,,3c,2000,c127,,s,IGN:1,,,,,s,UCH,,min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,dhw,dhw_anticycling_duration,DHW anticycling comfort,,3c,2000,c427,,s,IGN:1,,,,,s,UCH,,min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,dhw,dhw_burner_shutoff_temp,DHW burner shut-off temp,,3c,2000,0820,,s,IGN:1,,,,,s,UCH,0=67;1=setpoint_plus_4,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,dhw,dhw_post_circ_vent,DHW post-circulation and post-ventilation,,3c,2000,1220,,s,IGN:1,,,,,s,UCH,0=auto;1=always,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ## Heat settings,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -35,6 +36,7 @@ r1,boiler,ext_temp,External temp,,3c,2000,7647,,s,IGN:1,,,,,s,SIN,10,°C,,,,,,,,
 r3,boiler,ext_temp_offset,External temp offset,,3c,2000,7426,,s,IGN:1,,,,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,boiler,boost_time,Boost time (s),,3c,2000,602b,,s,IGN:1,,,,,s,UIN,,s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r,boiler,antifreeze_temp,Antifreeze temp,,3c,2000,6426,,s,IGN:1,,,,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pump_delta_t_speed_switch,Pump Delta T speed switch,,3c,2000,6326,,s,IGN:1,,,,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ## Z1 settings,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 r1,boiler,z1_heating_activation,Z1 Activation of the heating,,3c,2000,1919,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -81,6 +83,7 @@ w,boiler,heating_status,Heating status,,fe,2020,0120,,s,onoff,,,,,,,,,,,,,,,,,,,
 w,boiler,sra_status,SRA status,,fe,2020,0520,,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 w,boiler,ext_temp_offset,External temp offset,,fe,2020,7426,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 w,boiler,boost_time,Boost time (s),,fe,2020,602b,,s,UIN,,s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,boiler,pump_delta_t_speed_switch,Pump Delta T speed switch,,fe,2020,6326,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ## Z1 settings,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 w,boiler,z1_heating_activation,Z1 Activation of the heating,,fe,2020,1919,,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -122,7 +125,7 @@ b,broadcast,cast_slave_addr,Cast slave address,,fe,203b,,,m,HEX,,,,,,,,,,,,,,,,,
 r,boiler,error_code,Error,,fe,2004,,error_code,s,error_code,,,,zone_status,s,UCH,00=inactive;02=active;01=zone_inactive;03=z1_active;05=z2_active;07=z1_z2_active,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 30s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,dhw,dhw_real_temp,DHW real temp,37,fe,2010,6147,,s,IGN:1,,,,,s,UIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,dhw,dhw_real_temp,DHW real temp,37,fe,2010,6147,,s,S3L,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 25s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Conflict with dhw_real_temp,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 #r,dhw,dhw_real_temp_boiler_status,DHW real temp and boiler status,37,fe,2010,6147,dhw_real_temp,s,UIN,10,°C,,_c04b,s,IGN:2,,,Boiler status,boiler_status,s,boiler_status,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -130,14 +133,14 @@ r,dhw,dhw_comfort_mode_state,DHW comfort mode state,37,fe,2010,d746,dhw_comfort_
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 5s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # About ‘boiler_status’ repeat : mandatory since we use a template (entity_id will be ebusd_boiler_boiler_status_boiler_status),,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,boiler_status,Boiler status,37,fe,2010,c04b,_ignored,,IGN:1,,,,Boiler status,s,boiler_status,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,boiler_status,Boiler status,37,fe,2010,c04b,boiler_status,s,boiler_status,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 4min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 b,boiler,settings_change_count,Settings change counter,37,fe,2010,d140,,s,UIN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 20s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 b,boiler,cast_date,Date and time ; ex : 03:31;08.12.2023,37,fe,2070,,hour,s,VTM,,,,date,s,HDA,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 120min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 b,boiler,boiler_life_time,Boiler life time (min),,3c,2000,50d9,,s,IGN:1,,,,,s,UIN,,min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-b,boiler,burner_hours_in_ch,Burner hours in CH,,3c,2000,4bd1,,s,IGN:1,,,,,s,UIN,10,h,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+b,boiler,burner_hours_in_ch,Burner hours in CH,,3c,2000,4bd1,,s,IGN:1,,,,,s,UIN,,h,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ## Dump registers into broadcast messages,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -147,9 +150,9 @@ b,boiler,heat_request_status_2,Heating request status,37,fe,2010,0591,z5_heat_re
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 25s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-b,boiler,target_temp_1,Target computed temp,37,fe,2010,6197,z1_target_temp,s,S3N,10,°C,Z1,_6297,s,IGN:2,,,,z2_target_temp,s,S3N,10,°C,Z2,_6397,s,IGN:2,,,,z3_target_temp,s,S3N,10,°C,Z3,,,,,,,,,,,,
-b,boiler,target_temp_2,Target computed temp,37,fe,2010,6497,z4_target_temp,s,S3N,10,°C,Z4,_6597,s,IGN:2,,,,z5_target_temp,s,S3N,10,°C,Z5,_6697,s,IGN:2,,,,z6_target_temp,s,S3N,10,°C,Z6,,,,,,,,,,,,
-b,boiler,target_temp_3,Target computed temp,37,fe,2010,6797,z7_target_temp,s,S3N,10,°C,Z7,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+b,boiler,target_temp_1,Target computed temp,37,fe,2010,6197,z1_target_temp,s,S3L,10,°C,Z1,_6297,s,IGN:2,,,,z2_target_temp,s,S3L,10,°C,Z2,_6397,s,IGN:2,,,,z3_target_temp,s,S3L,10,°C,Z3,,,,,,,,,,,,
+b,boiler,target_temp_2,Target computed temp,37,fe,2010,6497,z4_target_temp,s,S3L,10,°C,Z4,_6597,s,IGN:2,,,,z5_target_temp,s,S3L,10,°C,Z5,_6697,s,IGN:2,,,,z6_target_temp,s,S3L,10,°C,Z6,,,,,,,,,,,,
+b,boiler,target_temp_3,Target computed temp,37,fe,2010,6797,z7_target_temp,s,S3L,10,°C,Z7,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Every 30min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
@@ -248,40 +251,67 @@ b,broadcast,accept_telegrams_z2_fixed_temp_2010,Accept telegrams for z2_fixed_te
 b,broadcast,accept_telegrams_z3_fixed_temp_2010,Accept telegrams for z3_fixed_temp,37,fe,2010,6573,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # SAV Menu,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,boiler_type,Boiler Type,,3c,2000,c428,,s,IGN:1,,,,,s,UCH,0=mixed_instant;1=ext_tank_ntc;2=ext_tank_thermostat;3=micro_storage;4=stratification_storage;6=storage,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,nominal_power,Nominal Power,,3c,2000,6829,,s,IGN:1,,,,,s,UCH,,kW,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,dhw_max_power_pct,DHW Bolier Max Power PCT,,3c,2000,6229,,s,IGN:1,,,,,s,UCH,,pct,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,heat_min_power_pct,Heating Bolier Min Power PCT,,3c,2000,6429,,s,IGN:1,,,,,s,UCH,,pct,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,heat_max_power_pct,Heating Bolier Max Power PCT,,3c,2000,6329,,s,IGN:1,,,,,s,UCH,,pct,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,boiler,pressure_monitoring_device,Pressure Monitoring Device,,3c,2000,c328,,s,IGN:1,,,,,s,UCH,0=temp_probe;1=pressure_switch;2=pressure_sensor,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,boiler_type,Boiler type,,3c,2000,c428,,s,IGN:1,,,,,s,UCH,0=mixed_instant;1=ext_tank_ntc;2=ext_tank_thermostat;3=micro_storage;4=stratification_storage;6=storage,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,nominal_power,Nominal power,,3c,2000,6829,,s,IGN:1,,,,,s,UCH,,kW,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,flame_power,Flame power,,3c,2000,6847,,s,IGN:1,,,,,s,UIN,10,kW,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,flame_active,Flame active,,3c,2000,0e11,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,dhw_max_power_pct,DHW boiler max power PCT,,3c,2000,6229,,s,IGN:1,,,,,s,UCH,,%,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heat_min_power_pct,Heating boiler min power PCT,,3c,2000,6429,,s,IGN:1,,,,,s,UCH,,%,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heat_max_power_pct,Heating boiler max power PCT,,3c,2000,6329,,s,IGN:1,,,,,s,UCH,,%,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heat_max_adj_power_pct,Heating boiler max adjustable power PCT,,3c,2000,6629,,s,IGN:1,,,,,s,UIN,,%,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,slow_ignition_power_pct,Slow ignition power PCT,,3c,2000,6529,,s,IGN:1,,,,,s,UIN,,%,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pressure_monitoring_device,Pressure monitoring device,,3c,2000,c328,,s,IGN:1,,,,,s,UCH,0=temp_probe;1=pressure_switch;2=pressure_sensor,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,burner_hours_in_dhw,Burner hours in DHW,,3c,2000,4cd1,,s,IGN:1,,,,,s,UIN,,h,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heating_flame,Heating in progress,,3c,2000,0c19,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,ignition_delay_type,Ignition delay type,,3c,2000,1320,,s,IGN:1,,,,,s,UCH,0=manual;1=automatic,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,ignition_delay,Ignition delay,,3c,2000,c027,,s,IGN:1,,,,,s,UCH,,min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heating_start_delay,Heating start-up delay,,3c,2000,c527,,s,IGN:1,,,,,s,UCH,0=disabled;1=10s;2=90s;3=210s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,ignition_cycles_count,Number of ignition cycles,,3c,2000,42d8,,s,IGN:1,,,,,s,UIN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,fan_speed,Fan speed,,3c,2000,4013,,s,IGN:1,,,,,s,UIN,,rpm,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,low_pressure_warning,Low pressure warning,,3c,2000,c12a,,s,IGN:1,,,,,s,UCH,10,bar,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,diverter_valve_status,Diverter valve status,,3c,2000,0001,,s,IGN:1,,,,,,BCD,0=dhw;1=heating,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,fan_status,Fan status,,3c,2000,0641,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pump_status,Pump status,,3c,2000,0464,,s,IGN:1,,,,onoff,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pump_pwm,Pump PWM,,3c,2000,c300,,s,IGN:1,,,,,s,UCH,,pct,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pump_pwm_max,Pump PWM max,,3c,2000,c928,,s,IGN:1,,,,,s,UCH,,pct,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pump_pwm_min,Pump PWM min,,3c,2000,ca28,,s,IGN:1,,,,,s,UCH,,pct,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,pump_operation,Pump operation,,3c,2000,c228,,s,IGN:1,,,,,s,UCH,0=low_speed;1=high_speed;2=modulating,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heating_post_circ_duration,Heating post-circulation duration,,3c,2000,c227,,s,IGN:1,,,,,s,UCH,,min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,heating_post_vent_duration,Heating post-ventilation duration,,3c,2000,1120,,s,IGN:1,,,,,s,UCH,0=5s;1=3min,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,thermostat_type,Thermostat type,,3c,2000,0182,,s,IGN:1,,,,,s,UCH,0=floor_safety;1=ambient,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,gas_valve_modulation_type_ratio,Gas valve modulation type ratio,,3c,2000,1222,,s,IGN:1,,,,,s,UCH,0=1_4;1=1_10,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,maintenance_months,Months before maintenance,,3c,2000,c627,,s,IGN:1,,,,,s,UCH,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,boiler,maintenance_months,Months before maintenance,,3c,2020,c627,,m,UCH,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+r,boiler,maintenance_alert,Maintenance alert,,3c,2000,0e20,,s,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,boiler,maintenance_alert,Maintenance alert,,3c,2020,0e20,,m,onoff,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Easy Control Bus Zone 1: master/slave : 70/75,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every minute : See cast_slave_addr message,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 10 minutes,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-#r,,,,70,fe,200f,6997,Always c800=20°C ?,s,SIN,10,°C,?,_02,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+#r,easy_control_bus,,,70,fe,200f,6997,,s,SIN,10,°C,Always c800=20°C ?,_02,s,IGN,,,?,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 2 minutes,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-w,easy_control_bus,z1_room_temp,Z1 Room temperature,70,fe,2010,7118,,s,SIN,10,°C,Zone number,_01,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,easy_control_bus,z1_room_temp,Z1 Room temperature,70,fe,2010,7118,,s,SIN,10,°C,,_01,s,IGN,,,Zone number,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 30 seconds,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-w,easy_control_bus,z1_heat_request,Z1 Heating Request,70,fe,2010,1919,,s,BCD,0=off;1=on,,Zone number,_01,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,easy_control_bus,z1_heat_request,Z1 Heating Request,70,fe,2010,1919,,s,BCD,0=off;1=on,,,_01,s,IGN,,,Zone number,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Easy Control Bus Zone 2: master/slave : f0/f5,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every minute : See cast_slave_addr message,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 2 minutes,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-w,easy_control_bus,z2_room_temp,Z2 Room temperature,f0,fe,2010,7218,,s,SIN,10,°C,Zone number,_02,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,easy_control_bus,z2_room_temp,Z2 Room temperature,f0,fe,2010,7218,,s,SIN,10,°C,,_02,s,IGN,,,Zone number,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 30 seconds,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-w,easy_control_bus,z2_heat_request,Z2 Heating Request,f0,fe,2010,1a19,,s,BCD,0=off;1=on,,Zone number,_02,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,easy_control_bus,z2_heat_request,Z2 Heating Request,f0,fe,2010,1a19,,s,BCD,0=off;1=on,,,_02,s,IGN,,,Zone number,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Easy Control Bus Zone 3: master/slave : 01/06,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every minute : See cast_slave_addr message,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 2 minutes,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,easy_control_bus,z3_room_temp,Z3 Room temperature (direct read),,3c,2000,7318,,s,IGN:1,,,,,s,SIN,10,°C
-w,easy_control_bus,z3_room_temp,Z3 Room temperature,01,fe,2010,7318,,s,SIN,10,°C,Zone number,_03,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,easy_control_bus,z3_room_temp,Z3 Room temperature,01,fe,2010,7318,,s,SIN,10,°C,,_03,s,IGN,,,Zone number,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 # Sent every 30 seconds,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-r,easy_control_bus,z3_heat_request,Z3 Heating Request (direct read),,3c,2000,1b19,,s,IGN:1,,,,,s,BCD,0=off;1=on,,,,
-w,easy_control_bus,z3_heat_request,Z3 Heating Request,01,fe,2010,1b19,,s,BCD,0=off;1=on,,Zone number,_03,s,IGN,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,easy_control_bus,z3_heat_request,Z3 Heating Request,01,fe,2010,1b19,,s,BCD,0=off;1=on,,,_03,s,IGN,,,Zone number,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
 
 
 ############################################################################################
@@ -305,23 +335,23 @@ b,broadcast,thermostat_serial,Thermostat Serial,70,fe,2031,,value,,STR:12
 # no analog sensor, gauge is mechanical, pressure is NOT on the eBUS. External sensor needed for HA.
 # DHW cylinder (ballon) temperature, validated 2026-12-19: follows the panel display
 # (51.4 -> 50.9 C during standby cooling). Word little-endian / 10, like other temps.
-r2,boiler,dhw_cylinder_temp,DHW cylinder temp,,3c,2000,63a2,,s,IGN:1,,,,,s,SIN,10,°C
+r2,boiler,dhw_tank_temp,DHW tank temp,,3c,2000,63a2,,s,IGN:1,,,,,s,SIN,10,°C
 # Water pressure warning threshold (rarely changes)
-r9,boiler,warning_pressure,Water Warning Pressure,,3c,2000,c12a,ign,s,IGN:1,,,,,s,UCH,10,bar
+#r9,boiler,warning_pressure,Water Warning Pressure,,3c,2000,c12a,ign,s,IGN:1,,,,,s,UCH,10,bar
 # Burner power and modulation (r3 = about every 30 seconds)
-r3,boiler,flame_power_kw,Flame Power KW,,3c,2000,6847,,s,IGN:1,,,,,,UIN,10,kW
+#r3,boiler,flame_power_kw,Flame Power KW,,3c,2000,6847,,s,IGN:1,,,,,,UIN,10,kW
 # c404 (current gas modulation) is DEAD on this Serelia Green: stays 0 (reply 020100) even during
 # active heating (2026-12-22 boost: 6847 read 11.1 -> 2.2 kW while c404 = 0). Use 6847 instead.
 # r3,boiler,boiler_current_modulation,Current Gas Modulation,,3c,2000,c404,ign,s,IGN:1,,,,,s,UCH
 # Pump modulation and 3-way valve (r4 = about every minute)
 # field "pump_mod" explicitly named for ebusd 26.x compatibility
 # UCH (1 byte) instead of Ariston's UIN (2 bytes): this boiler returns 2 data bytes (ign + value)
-r4,boiler,pump_current_modulation,Pump Current Modulation,,3c,2000,c300,ign,s,IGN:1,,,,pump_mod,s,UCH,,pct
+#r4,boiler,pump_current_modulation,Pump Current Modulation,,3c,2000,c300,ign,s,IGN:1,,,,pump_mod,s,UCH,,pct
 # 0d22 = MANUAL diverter valve control (menu 263, family 0c22/0e22/0f22). NOT the DHW draw flow
 # (verified live during a draw-off: stays 00). Related: c012 = diverter state, menu 824 = position (0001/8001).
 # Panel burner hours, unit 0.1h ("h x10" label), confirmed vs menus 810/811 on 2026-12-22:
 # 4bd1 = 5855 -> 585.5h (CH, menu 810), 4cd1 = 480 -> 48.0h (DHW, menu 811). SB=01 returns NACK on both.
-r9,boiler,burner_dhw_life_time,Burner DHW life time,,3c,2000,4cd1,,s,IGN:1,,,,,s,UIN,10,h
+#r9,boiler,burner_dhw_life_time,Burner DHW life time,,3c,2000,4cd1,,s,IGN:1,,,,,s,UIN,10,h
 # 4xd9: 32-bit counters split low/high word, unit seconds. NOT burner hours: hypothesis = pump/circulation
 # hours (Inoa pump hours = 42d2, adjacent). Grows during heating circulation (42d9) and DHW draws (44d9).
 # Combine in HA: (high*65536 + low) / 3600 -> hours. Wrap test pending: 43d9 should go 274 -> 275 on overflow.
@@ -347,11 +377,11 @@ r4,boiler,diverter_valve,Diverter Valve,,3c,2000,c012,ign,s,IGN:1,,,,,,BCD,0=dhw
 # 2026-12-22 validated: 2326 = 4326 = 6326 read 0301c800 -> 20.0 C = menu 239.
 # 7b2b is NOT it on this Serelia Green: reads 03010080 (word 8000 = unbound), like on the Mira.
 # b,broadcast,em_delta_t,EM Delta T for Modulation,,fe,200f,7b2b,,,SIN,10,°C
-r,broadcast,em_delta_t,EM Delta T for Modulation (direct read),,3c,2000,6326,,s,IGN:1,,,,,s,SIN,10,°C
+# r,broadcast,em_delta_t,EM Delta T for Modulation (direct read),,3c,2000,6326,,s,IGN:1,,,,,s,SIN,10,°C
 r,broadcast,em_delta_t_b,EM Delta T for Modulation (mirror),,3c,2000,2326,,s,IGN:1,,,,,s,SIN,10,°C
 r,broadcast,em_delta_t_c,EM Delta T for Modulation (mirror),,3c,2000,4326,,s,IGN:1,,,,,s,SIN,10,°C
 # Zone setpoints currently applied
-# 2026-12-22 night read: 6996 = 0301a000 -> 16.0 C = z1 night temp: follows the ACTIVE setpoint
+# 2026-12-22 night read: 6996 = 0301a000 -> 16.0 C = z1 night temp: follows the ACTIVE setpoin t
 # (day at day, night at night). Read-only status value, unlike the Mira where z1_night is unused.
 r,broadcast,z1_setpoint_temp_bcast,Z1 Current Setpoint (direct read),,3c,2000,6996,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z1_setpoint_temp_bcast,Z1 Current Setpoint,,fe,200f,6996,,,SIN,10,°C
@@ -360,7 +390,7 @@ b,broadcast,z2_setpoint_temp_bcast,Z2 Current Setpoint,,fe,200f,6a96,,,SIN,10,°
 r,broadcast,z3_setpoint_temp_bcast,Z3 Current Setpoint (direct read),,3c,2000,6b96,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,z3_setpoint_temp_bcast,Z3 Current Setpoint,,fe,200f,6b96,,,SIN,10,°C
 # Zone day/night temperatures
-b,broadcast,z1_day_temp_bcast,Z1 Day Temp,,fe,200f,6171,,,SIN,10,°C
+#b,broadcast,z1_day_temp_bcast,Z1 Day Temp,,fe,200f,6171,,,SIN,10,°C
 b,broadcast,z2_day_temp_bcast,Z2 Day Temp,,fe,200f,6272,,,SIN,10,°C
 b,broadcast,z2_night_temp_bcast,Z2 Night Temp,,fe,200f,6372,,,SIN,10,°C
 b,broadcast,z3_day_temp_bcast,Z3 Day Temp,,fe,200f,6273,,,SIN,10,°C
@@ -378,6 +408,9 @@ b,broadcast,ext_temp_bcast,External Temp (regulation),,fe,200f,7647,,,SIN,10,°C
 b,broadcast,z3_room_temp_bcast,Z3 Room Temp,,fe,2020,7318,,,SIN,10,°C
 # DHW settings cast by the regulation
 b,broadcast,dhw_comfort_temp,DHW Comfort Temp,,fe,200e,6126,,,SIN,10,°C
-r,broadcast,dhw_economy_temp,DHW Economy Temp (direct read),,3c,2000,6226,,s,IGN:1,,,,,s,SIN,10,°C
+r3,broadcast,dhw_economy_temp,DHW Economy Temp (direct read),,3c,2000,6226,,s,IGN:1,,,,,s,SIN,10,°C
 b,broadcast,dhw_economy_temp,DHW Economy Temp,,fe,200e,6226,,,SIN,10,°C
 b,broadcast,dhw_comfort_mode_bcast,DHW Comfort Mode,,fe,200e,c028,,,BCD,0=off;1=timed;2=always_on
+# Write queries,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+## DHW settings,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+w,dhw,dhw_economy_temp,DHW economy temp,,fe,2020,6226,,s,SIN,10,°C,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
